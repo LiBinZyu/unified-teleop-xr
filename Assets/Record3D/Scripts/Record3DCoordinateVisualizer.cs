@@ -40,10 +40,7 @@ namespace Record3D
             set
             {
                 _show3DGizmo = value;
-                if (_rootObject != null)
-                {
-                    _rootObject.SetActive(value);
-                }
+                UpdateGizmoVisibility();
             }
         }
 
@@ -62,7 +59,18 @@ namespace Record3D
             _manager = manager;
             InitMaterials();
             Build3DVisualizers(parentTransform);
+            UpdateGizmoVisibility();
             InitRadarTextures();
+        }
+
+        internal void UpdateGizmoVisibility()
+        {
+            if (_rootObject == null) return;
+            Camera camera = _show3DGizmo ? Camera.main : null;
+            bool visible = _show3DGizmo && (camera == null ||
+                (camera.transform.position - _originObject.transform.position).sqrMagnitude > 0.5f * 0.5f);
+            if (_rootObject.activeSelf != visible)
+                _rootObject.SetActive(visible);
         }
 
         private void InitMaterials()

@@ -1,13 +1,26 @@
 #pragma kernel K_SplitAndDecode
 #pragma kernel K_FilterAndConfidence
-#pragma kernel K_TemporalFusion
+#pragma kernel K_FilterDepth
+#pragma kernel K_WifiPrepare
+#pragma kernel K_WifiFill
+#pragma kernel K_WifiBilateral
+#pragma kernel K_WifiTemporal
 #pragma kernel K_GenerateMesh
 
 Texture2D<float4> _SourceVideoTex;
 SamplerState sampler_SourceVideoTex;
+SamplerState sampler_linear_clamp;
 
 RWTexture2DArray<float4> _RgbRingArray;
 RWTexture2DArray<float> _DepthRingArray;
+Texture2DArray<float> _RawDepthFrame;
+Texture2DArray<float4> _DepthFilterRgb;
+RWStructuredBuffer<uint> _DepthFilterHistory;
+Texture2D<float2> _WifiInput;
+RWTexture2D<float2> _WifiOutput;
+int _WifiVertical;
+int _WifiLinearInput;
+float _WifiHistoryWeight;
 
 struct GPUMeshVertex
 {
@@ -21,18 +34,30 @@ uint _SourceWidth;
 uint _SourceHeight;
 uint _RgbWidth;
 uint _RgbHeight;
+uint _DepthWidth;
+uint _DepthHeight;
+uint _DepthStride;
 uint _MaxRgbWidth;
 uint _MaxHeight;
 uint _SliceIndex;
+uint _DepthWriteSlice;
 uint _PrevSliceIndex;
+int _ResetDepthFilter;
 uint _MeshLod;
 float _MinDepth;
 float _MaxDepth;
 float _DepthThreshold;
 float _DitherRange;
 float _Scale;
+float _RgbSharpen;
 float4 _Unprojection; // (ifx, ify, itx, ity)
 int _FlipY;
+int _DepthSourceIsSRgb;
+int _StereoDepth;
+
+#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+#include "Record3DDepthGrid.hlsl"
 
 // Record3D official RGB to Hue conversion (HSV encoded depth)
 // Exact match with Record3D pointcloud-material.js
@@ -47,7 +72,83 @@ float rgb2hue(float3 c)
     return abs(q.z + (q.w - q.y) / (6.0 * d + e));
 }
 
-// Kernel 0: Split SBS into RGB and HSV Depth, decode depth to metric float meters
+float3 LoadDepthColor(uint2 pixel)
+{
+    float3 color = _SourceVideoTex.Load(int3(pixel, 0)).rgb;
+    // HSV is encoded in the video code values.
+    return _DepthSourceIsSRgb ? LinearToSRGB(color) : color;
+}
+
+float DecodeDepth(uint2 pixel)
+{
+    float3 color = LoadDepthColor(pixel);
+    float value = max(color.r, max(color.g, color.b));
+    float chroma = value - min(color.r, min(color.g, color.b));
+    if (_StereoDepth != 0 ? (value < 90.0 / 255.0 || chroma < 0.32 * value) : value <= 0.04)
+        return 0.0;
+
+    float depth = 3.0 * rgb2hue(color);
+    // The compressed red invalid marker can wrap to either end of the hue range.
+    float farLimit = _StereoDepth != 0 ? min(_MaxDepth, 2.95) : _MaxDepth;
+    return depth >= _MinDepth && depth < farLimit ? depth : 0.0;
+}
+
+float AggregateDepthBlock(float4 depth)
+{
+    float4 d = (depth > 0.0) * rcp(max(depth, 1e-4));
+    uint count = (d.x > 0.0) + (d.y > 0.0) + (d.z > 0.0) + (d.w > 0.0);
+    if (count < 2) return 0.0;
+
+    float lo = max(min(d.x, d.y), min(d.z, d.w));
+    float hi = min(max(d.x, d.y), max(d.z, d.w));
+    float median = max(lo, hi);
+    if (count == 2) return rcp(median);
+
+    // Average the valid samples that agree with the median inverse depth.
+    float4 keep = (d > 0.0) * (abs(d - median) <= 0.30 * median + 0.12);
+    return dot(keep, 1.0) / max(dot(d, keep), 1e-4);
+}
+
+float AggregateLargeDepthBlock(uint2 first, uint lastRow)
+{
+    float samples[16];
+    uint count = 0;
+    for (uint y = 0; y < _DepthStride; y++)
+    for (uint x = 0; x < _DepthStride; x++)
+    {
+        float depth = DecodeDepth(min(first + uint2(x, y), uint2(_RgbWidth - 1, lastRow)));
+        if (depth <= 0.0) continue;
+        float d = rcp(depth);
+        uint slot = count;
+        while (slot > 0)
+        {
+            if (samples[slot - 1] <= d) break;
+            samples[slot] = samples[slot - 1];
+            slot--;
+        }
+        samples[slot] = d;
+        count++;
+    }
+    if (count * 3 < _DepthStride * _DepthStride) return 0.0;
+    float median = samples[count / 2];
+    float sum = 0;
+    uint keep = 0;
+    for (uint i = 0; i < count; i++)
+    {
+        if (abs(samples[i] - median) > 0.30 * median + 0.12) continue;
+        sum += samples[i];
+        keep++;
+    }
+    return float(keep) / sum;
+}
+
+float3 SampleSourceRgb(int2 pixel)
+{
+    float2 uv = (float2(pixel) + 0.5) / float2(_SourceWidth, _SourceHeight);
+    return _SourceVideoTex.SampleLevel(sampler_SourceVideoTex, uv, 0).rgb;
+}
+
+// Kernel 0: Copy full-resolution RGB and decode one metric sample per depth block.
 [numthreads(8, 8, 1)]
 void K_SplitAndDecode(uint3 id : SV_DispatchThreadID)
 {
@@ -56,35 +157,47 @@ void K_SplitAndDecode(uint3 id : SV_DispatchThreadID)
 
     uint x = id.x;
     uint y = id.y;
-    uint sampleY = _FlipY ? (_RgbHeight - 1 - y) : y;
+    uint sampleY = _FlipY ? (_SourceHeight - 1 - y) : y;
 
-    // Left half = Depth [0, _RgbWidth - 1]
-    // Right half = RGB [_RgbWidth, _SourceWidth - 1]
-    float2 uvDepth = (float2(x, sampleY) + 0.5) / float2(_SourceWidth, _SourceHeight);
-    float2 uvRgb = (float2(x + _RgbWidth, sampleY) + 0.5) / float2(_SourceWidth, _SourceHeight);
-
-    float4 depthSample = _SourceVideoTex.SampleLevel(sampler_SourceVideoTex, uvDepth, 0);
-    float4 rgbSample = _SourceVideoTex.SampleLevel(sampler_SourceVideoTex, uvRgb, 0);
-
-    // Reject dark background / invalid sensor pixels (black has max channel near 0)
-    float maxCh = max(depthSample.r, max(depthSample.g, depthSample.b));
-    float depth = 0.0;
-    if (maxCh > 0.04)
+    int2 rgbPixel = int2(x + _SourceWidth / 2, sampleY);
+    float3 rgb = SampleSourceRgb(rgbPixel);
+    if (_RgbSharpen > 0)
     {
-        // Decode HSV hue to metric depth (meters)
-        // In Record3D: pixelDepth = 3.0 * hue
-        float hue = rgb2hue(depthSample.rgb);
-        depth = 3.0 * hue;
+        // Restrict neighbors to the RGB rectangle so the packed depth does not leak across the seam.
+        int2 low = int2(_SourceWidth / 2, _FlipY ? _SourceHeight - _RgbHeight : 0);
+        int2 high = low + int2(_RgbWidth, _RgbHeight) - 1;
+        float3 blur = 0.25 * (SampleSourceRgb(max(rgbPixel - int2(1, 0), low)) +
+                             SampleSourceRgb(min(rgbPixel + int2(1, 0), high)) +
+                             SampleSourceRgb(max(rgbPixel - int2(0, 1), low)) +
+                             SampleSourceRgb(min(rgbPixel + int2(0, 1), high)));
+        float detail = dot(rgb - blur, float3(0.2126, 0.7152, 0.0722));
+        rgb = saturate(rgb + sign(detail) * min(max(abs(detail) - 0.004, 0), 0.10) * _RgbSharpen);
+    }
+    _RgbRingArray[uint3(x, y, _SliceIndex)] = float4(rgb, 1.0);
 
-        // Range filtering (default 0.1m - 2.8m in Record3D)
-        if (depth < _MinDepth || depth >= _MaxDepth)
-        {
-            depth = 0.0;
-        }
+    uint2 depthPixel = id.xy;
+    float depth;
+    if (_DepthStride > 1)
+    {
+        if (x % _DepthStride != 0 || y % _DepthStride != 0) return;
+        uint firstRow = _FlipY ? _SourceHeight - _RgbHeight : 0;
+        uint y0 = firstRow + y;
+        uint y1 = min(y0 + 1, firstRow + _RgbHeight - 1);
+        uint x1 = min(x + 1, _RgbWidth - 1);
+        // Decode before pooling so a foreground/background pair does not invent a hue.
+        depth = _DepthStride == 2
+            ? AggregateDepthBlock(float4(DecodeDepth(uint2(x, y0)), DecodeDepth(uint2(x1, y0)),
+                                         DecodeDepth(uint2(x, y1)), DecodeDepth(uint2(x1, y1))))
+            : AggregateLargeDepthBlock(uint2(x, y0), firstRow + _RgbHeight - 1);
+        depthPixel = id.xy / _DepthStride;
+        if (_FlipY) depthPixel.y = _DepthHeight - 1 - depthPixel.y;
+    }
+    else
+    {
+        depth = DecodeDepth(uint2(x, sampleY));
     }
 
-    _DepthRingArray[uint3(x, y, _SliceIndex)] = depth;
-    _RgbRingArray[uint3(x, y, _SliceIndex)] = float4(rgbSample.rgb, 1.0);
+    _DepthRingArray[uint3(depthPixel, _DepthWriteSlice)] = depth;
 }
 
 // Kernel 1: Exact 8-neighbor (3x3) bilateral filter matching Record3D shouldDiscard()
@@ -134,23 +247,228 @@ void K_FilterAndConfidence(uint3 id : SV_DispatchThreadID)
     }
 }
 
-// Kernel 2: Temporal Fusion across recent ring buffer slices
-[numthreads(8, 8, 1)]
-void K_TemporalFusion(uint3 id : SV_DispatchThreadID)
+// Kernel 2: Filter the latest raw metric depth into the shared render ring.
+float LoadRawDepth(int2 pixel)
 {
-    if (id.x >= _RgbWidth || id.y >= _RgbHeight)
+    return _RawDepthFrame.Load(int4(clamp(pixel, 0, int2(_DepthWidth, _DepthHeight) - 1), 0, 0));
+}
+
+bool InWifiGrid(int2 p)
+{
+    int seam = _DepthWidth > 12 ? 2 : 0;
+    return p.x >= seam && p.x < int(_DepthWidth) - seam && p.y >= 0 && p.y < int(_DepthHeight);
+}
+
+[numthreads(8, 8, 1)]
+void K_WifiPrepare(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _DepthWidth || id.y >= _DepthHeight) return;
+    int2 p = id.xy;
+    float2 rgbPixel = float2(DepthCellCenter(p.x, _RgbWidth, _DepthStride, false),
+                             DepthCellCenter(p.y, _RgbHeight, _DepthStride, _FlipY != 0));
+    float2 uv = (rgbPixel + 0.5) / float2(_MaxRgbWidth, _MaxHeight);
+    float3 rgb = _DepthFilterRgb.SampleLevel(sampler_linear_clamp, float3(uv, _SliceIndex), 0).rgb;
+    if (_WifiLinearInput != 0) rgb = LinearToSRGB(rgb);
+    float luma = round(dot(saturate(rgb), float3(63.75, 127.5, 63.75)));
+    float raw = InWifiGrid(p) ? LoadRawDepth(p) : 0.0;
+    float d = raw > 0.0 ? rcp(raw) : 0.0;
+    if (d > 0.0)
+    {
+        int support = 0, farther = 0, invalid = 0;
+        float tolerance = 0.32 * d + 0.14;
+        [unroll]
+        for (int y = -1; y <= 1; y++)
+        {
+            [unroll]
+            for (int x = -1; x <= 1; x++)
+            {
+                int2 q = p + int2(x, y);
+                if ((x == 0 && y == 0) || !InWifiGrid(q)) continue;
+                float z = LoadRawDepth(q);
+                if (z <= 0.0) { invalid++; continue; }
+                float neighbor = rcp(z);
+                support += abs(neighbor - d) <= tolerance ? 1 : 0;
+                farther += neighbor < 0.65 * d ? 1 : 0;
+            }
+        }
+        if (support <= 2 || (support <= 3 && invalid >= 2 && farther >= 2)) d = 0.0;
+    }
+    _WifiOutput[p] = float2(d, luma);
+}
+
+[numthreads(8, 8, 1)]
+void K_WifiFill(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _DepthWidth || id.y >= _DepthHeight) return;
+    int2 p = id.xy;
+    float2 center = _WifiInput.Load(int3(p, 0));
+    if (center.x <= 0.0 && InWifiGrid(p))
+    {
+        float best = 0.0, bestDifference = 38.0, background = rcp(_MinDepth);
+        int valid = 0;
+        [unroll]
+        for (int y = -1; y <= 1; y++)
+        {
+            [unroll]
+            for (int x = -1; x <= 1; x++)
+            {
+                int2 q = p + int2(x, y);
+                if (!InWifiGrid(q)) continue;
+                float2 neighbor = _WifiInput.Load(int3(q, 0));
+                if (neighbor.x <= 0.0) continue;
+                valid++;
+                background = min(background, neighbor.x);
+                float dl = abs(neighbor.y - center.y);
+                if (dl >= bestDifference + 8.0) continue;
+                best = (best <= 0.0 || dl + 8.0 < bestDifference) ? neighbor.x : min(best, neighbor.x);
+                bestDifference = min(bestDifference, dl);
+            }
+        }
+        if (valid >= 2) center.x = best > 0.0 ? best : background;
+    }
+    _WifiOutput[p] = center;
+}
+
+float WifiLumaWeight(float difference)
+{
+    float scaled = difference / 14.0;
+    return rcp(1.0 + scaled * scaled);
+}
+
+[numthreads(8, 8, 1)]
+void K_WifiBilateral(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _DepthWidth || id.y >= _DepthHeight) return;
+    const float weights[4] = { 1.0, 0.82, 0.52, 0.25 };
+    int2 p = id.xy;
+    float2 center = _WifiInput.Load(int3(p, 0));
+    if (center.x > 0.0)
+    {
+        float sum = center.x, weightSum = 1.0;
+        [unroll]
+        for (int tap = -3; tap <= 3; tap++)
+        {
+            if (tap == 0) continue;
+            int2 q = p + (_WifiVertical != 0 ? int2(0, tap) : int2(tap, 0));
+            if (!InWifiGrid(q)) continue;
+            float2 neighbor = _WifiInput.Load(int3(q, 0));
+            if (neighbor.x <= 0.0) continue;
+            float dd = (neighbor.x - center.x) / 0.30;
+            float w = saturate(1.0 - dd * dd);
+            w = weights[abs(tap)] * w * w * WifiLumaWeight(neighbor.y - center.y);
+            sum += w * neighbor.x;
+            weightSum += w;
+        }
+        center.x = sum / weightSum;
+    }
+    _WifiOutput[p] = center;
+}
+
+[numthreads(8, 8, 1)]
+void K_WifiTemporal(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _DepthWidth || id.y >= _DepthHeight) return;
+    int2 p = id.xy;
+    uint index = id.y * _DepthWidth + id.x;
+    float2 center = _WifiInput.Load(int3(p, 0));
+    float d = center.x;
+    if (_ResetDepthFilter == 0 && InWifiGrid(p))
+    {
+        uint history = _DepthFilterHistory[index];
+        float previous = _DepthRingArray[uint3(id.xy, _PrevSliceIndex)];
+        float dl = abs(center.y - float(history & 255u));
+        if (previous > 0.0)
+        {
+            float low = d, high = d;
+            const int2 neighbors[4] = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+            [unroll]
+            for (int i = 0; i < 4; i++)
+            {
+                int2 q = p + neighbors[i];
+                if (!InWifiGrid(q)) continue;
+                float value = _WifiInput.Load(int3(q, 0)).x;
+                if (value <= 0.0) continue;
+                low = min(low, value);
+                high = max(high, value);
+            }
+            if (d <= 0.0)
+            {
+                // Keep one local dropout. A whole depthless frame must still play in mono.
+                if (high > 0.0 && dl < 12.0 && (history & 256u) != 0) d = rcp(previous);
+            }
+            else
+            {
+                float wLuma = WifiLumaWeight(dl);
+                float margin = 0.02 + (0.05 + 0.18 * d) * wLuma;
+                float clamped = clamp(rcp(previous), max(rcp(_MaxDepth), low - margin), min(rcp(_MinDepth), high + margin));
+                float sigma = max(0.24, 0.28 * d);
+                float dd = (d - clamped) / sigma;
+                float w = saturate(1.0 - dd * dd);
+                float alpha = _WifiHistoryWeight * wLuma * w * w;
+                if (abs(dd) < 0.75 && dl < 12.0)
+                    alpha = max(alpha, min(0.92, _WifiHistoryWeight + 0.08));
+                d = lerp(d, clamped, alpha);
+            }
+        }
+    }
+    _DepthFilterHistory[index] = uint(center.y) | (center.x > 0.0 ? 256u : 0u);
+    _DepthRingArray[uint3(id.xy, _SliceIndex)] = d > 0.0 ? clamp(rcp(d), _MinDepth, _MaxDepth) : 0.0;
+}
+
+[numthreads(8, 8, 1)]
+void K_FilterDepth(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _DepthWidth || id.y >= _DepthHeight)
         return;
 
-    uint x = id.x;
-    uint y = id.y;
-
-    float currDepth = _DepthRingArray[uint3(x, y, _SliceIndex)];
-    float prevDepth = _DepthRingArray[uint3(x, y, _PrevSliceIndex)];
-
-    if (currDepth > 0.0 && prevDepth > 0.0 && abs(currDepth - prevDepth) < _DepthThreshold)
+    uint index = id.y * _DepthWidth + id.x;
+    uint3 pixel = uint3(id.xy, _SliceIndex);
+    float raw = LoadRawDepth(id.xy);
+    float2 rgbPixel = id.xy * _DepthStride + 0.5 * (_DepthStride - 1);
+    if (_DepthStride == 2 && _FlipY && (_RgbHeight & 1u)) rgbPixel.y -= 1.0;
+    float2 rgbUv = (clamp(rgbPixel, 0.0, float2(_RgbWidth, _RgbHeight) - 1) + 0.5)
+                 / float2(_MaxRgbWidth, _MaxHeight);
+    float3 rgbSample = _DepthFilterRgb.SampleLevel(sampler_linear_clamp, float3(rgbUv, _SliceIndex), 0).rgb;
+    uint3 rgb = uint3(round(saturate(rgbSample) * 31.0));
+    float filtered = raw;
+    if (_ResetDepthFilter == 0)
     {
-        _DepthRingArray[uint3(x, y, _SliceIndex)] = currDepth * 0.75 + prevDepth * 0.25;
+        uint history = _DepthFilterHistory[index];
+        float previousRaw = float(history & 65535u) / 4096.0;
+        float previous = _DepthRingArray[uint3(id.xy, _PrevSliceIndex)];
+        uint3 previousRgb = (history >> uint3(16, 21, 26)) & 31u;
+        float3 colorDelta = abs(float3(rgb) - float3(previousRgb));
+
+        if (previous > 0.0 && previousRaw > 0.0 && max(colorDelta.r, max(colorDelta.g, colorDelta.b)) <= 3.0)
+        {
+            if (raw > 0.0)
+            {
+                float prior = rcp(previous);
+                float current = rcp(raw);
+                // Smooth in inverse meters, where a change is proportional to stereo displacement.
+                float jump = max(0.06, 0.09 * prior);
+                if (abs(current - prior) <= jump)
+                    filtered = rcp(lerp(prior, current, 0.20));
+                else if (abs(current - rcp(previousRaw)) <= jump)
+                    filtered = rcp(lerp(prior, current, 0.50));
+                else
+                    filtered = previous;
+            }
+            else
+            {
+                // A one-frame hole may borrow history only if current depth survives nearby.
+                int2 p = id.xy;
+                float adjacent = LoadRawDepth(p - int2(1, 0)) + LoadRawDepth(p + int2(1, 0))
+                               + LoadRawDepth(p - int2(0, 1)) + LoadRawDepth(p + int2(0, 1));
+                if (adjacent > 0.0) filtered = previous;
+            }
+        }
     }
+
+    _DepthRingArray[pixel] = filtered;
+    // Pack the previous raw sample and RGB555 into four bytes per pixel.
+    _DepthFilterHistory[index] = min(uint(round(raw * 4096.0)), 65535u)
+        | (rgb.r << 16u) | (rgb.g << 21u) | (rgb.b << 26u);
 }
 
 // Kernel 3: Generate Stable Mesh once per incoming depth frame

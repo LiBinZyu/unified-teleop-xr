@@ -256,7 +256,7 @@ namespace UTXR.UI
         private void SynchronizeUI()
         {
             _displayMode = _deviceState.Mode;
-            ToggleImageHelper.SetIsOnWithoutNotify(modeSwitchToggle, _displayMode == XRInputMode.Hand);
+            ToggleHelper.SetIsOnWithoutNotify(modeSwitchToggle, _displayMode == XRInputMode.Hand);
             HideAllUI();
             var left = _deviceState.GetState(XRSide.Left);
             var right = _deviceState.GetState(XRSide.Right);

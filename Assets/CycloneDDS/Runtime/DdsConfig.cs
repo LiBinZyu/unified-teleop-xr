@@ -1,14 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Net;
 using System.Text;
-using UnityEngine;
-
-// Type Aliases for Convenience
-using DdsPoint = CycloneDDS.GeometryPoint;
-using DdsQuaternion = CycloneDDS.GeometryQuaternion;
-using DdsPose = CycloneDDS.GeometryPose;
-using DdsTransform = CycloneDDS.GeometryTransform;
 
 namespace CycloneDDS
 {
@@ -17,7 +9,6 @@ namespace CycloneDDS
     /// - Log level switching and debug toggling
     /// - CycloneDDS XML configuration generation (interface binding, multicast, autodetermine)
     /// - ROS 2 / DDS timestamp generation and Header creation
-    /// - Coordinate conversions between Unity left-handed and robotics ENU right-handed
     /// </summary>
     public static class DdsConfig
     {
@@ -246,102 +237,6 @@ namespace CycloneDDS
                 frame_id = frameId ?? string.Empty
             };
         }
-
-        #endregion
-
-        #region Coordinate System Conversions (Unity <-> ROS)
-
-        /// <summary>
-        /// Convert position and orientation from Unity left-handed (X right, Y up, Z forward)
-        /// to standard ROS right-handed coordinates (X forward, Y left, Z up).
-        /// </summary>
-        public static void UnityToRos(Vector3 pos, Quaternion rot,
-            out double x, out double y, out double z,
-            out double qx, out double qy, out double qz, out double qw)
-        {
-            x = pos.z;
-            y = -pos.x;
-            z = pos.y;
-            qx = -rot.z;
-            qy = rot.x;
-            qz = -rot.y;
-            qw = rot.w;
-        }
-
-        /// <summary>
-        /// Convert position only from Unity left-handed to standard ROS right-handed coordinates.
-        /// </summary>
-        public static void UnityToRos(Vector3 pos, out double x, out double y, out double z)
-        {
-            x = pos.z;
-            y = -pos.x;
-            z = pos.y;
-        }
-
-        /// <summary>
-        /// Convert rotation only from Unity left-handed to standard ROS right-handed coordinates.
-        /// </summary>
-        public static void UnityToRos(Quaternion rot, out double qx, out double qy, out double qz, out double qw)
-        {
-            qx = -rot.z;
-            qy = rot.x;
-            qz = -rot.y;
-            qw = rot.w;
-        }
-
-        /// <summary>
-        /// Convert position and orientation from standard ROS right-handed coordinates
-        /// back to Unity left-handed.
-        /// </summary>
-        public static void RosToUnity(double x, double y, double z,
-            double qx, double qy, double qz, double qw,
-            out Vector3 pos, out Quaternion rot)
-        {
-            pos = new Vector3((float)(-y), (float)z, (float)x);
-            rot = new Quaternion((float)qy, (float)(-qz), (float)(-qx), (float)qw);
-        }
-
-        /// <summary>
-        /// Create a GeometryPoint from Unity Vector3, with optional ROS coordinate conversion.
-        /// </summary>
-        public static GeometryPoint ToGeometryPoint(Vector3 pos, bool convertToRos = true)
-        {
-            if (convertToRos)
-            {
-                UnityToRos(pos, out double x, out double y, out double z);
-                return new GeometryPoint { x = x, y = y, z = z };
-            }
-            return new GeometryPoint { x = pos.x, y = pos.y, z = pos.z };
-        }
-
-        /// <summary>
-        /// Create a GeometryQuaternion from Unity Quaternion, with optional ROS coordinate conversion.
-        /// </summary>
-        public static GeometryQuaternion ToGeometryQuaternion(Quaternion rot, bool convertToRos = true)
-        {
-            if (convertToRos)
-            {
-                UnityToRos(rot, out double qx, out double qy, out double qz, out double qw);
-                return new GeometryQuaternion { x = qx, y = qy, z = qz, w = qw };
-            }
-            return new GeometryQuaternion { x = rot.x, y = rot.y, z = rot.z, w = rot.w };
-        }
-
-        /// <summary>
-        /// Create a GeometryPose from Unity position and rotation, with optional ROS coordinate conversion.
-        /// </summary>
-        public static GeometryPose ToGeometryPose(Vector3 pos, Quaternion rot, bool convertToRos = true)
-        {
-            return new GeometryPose
-            {
-                position = ToGeometryPoint(pos, convertToRos),
-                orientation = ToGeometryQuaternion(rot, convertToRos)
-            };
-        }
-
-        public static DdsPoint ToDdsPoint(Vector3 pos, bool convertToRos = true) => ToGeometryPoint(pos, convertToRos);
-        public static DdsQuaternion ToDdsQuaternion(Quaternion rot, bool convertToRos = true) => ToGeometryQuaternion(rot, convertToRos);
-        public static DdsPose ToDdsPose(Vector3 pos, Quaternion rot, bool convertToRos = true) => ToGeometryPose(pos, rot, convertToRos);
 
         #endregion
     }

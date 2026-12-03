@@ -7,6 +7,7 @@ The gateway serves the viewer and the live Cyclone DDS stream. Viewers open the 
 Run these commands in `CycloneDDS/subscriber` on the machine that will receive DDS traffic. Rebuild after changing the viewer's JavaScript or bundled assets.
 
 ```sh
+python -m pip install -r requirements.txt
 npm ci
 npm run build
 ```
@@ -21,9 +22,16 @@ Match the publisher's DDS domain and open the printed URL, normally `http://127.
 
 The gateway uses Python 3.10+ and the native Cyclone DDS plugin. Windows x64 stages the repository's DLLs into `runtime/` on first launch. The LAN URL serves live data to anyone who can reach it.
 
+## Choose the DDS network interface
+
+Use the **DDS network interface** dropdown in the viewer toolbar on the gateway host. It shows the selected interface name and lists active IPv4 addresses on Windows, macOS, and Linux. The list refreshes automatically while the viewer is visible. Choose the gateway's Wi-Fi or Ethernet interface on the publisher's network; the change takes effect immediately. If UTXR asks for a **Target IP**, enter the same gateway IPv4 address there.
+
+**Automatic** keeps Cyclone DDS's default selection (including any `--peer` option). Applying a different interface restarts DDS reception for all viewers without changing the HTTP URL. The selection lasts until the gateway restarts. LAN viewers cannot switch interfaces remotely. If you start with `--config` (or set `CYCLONEDDS_URI` without `--peer`), the picker does not override that configuration; use it for IPv6 or other custom settings. Without the Python dependency, the gateway still runs but the picker is disabled.
+
 ## Controls
 
-- Drag to orbit, scroll to zoom, and right-drag to pan. **Fit view** centers the visible objects. ROS axes use meters.
+- Drag to orbit, scroll to zoom, and right-drag to pan. **Fit view** centers the active tracking data. **Show axes** toggles all pose and joint axes. ROS axes use meters.
+- **Body Tracking（全身追踪）** shows the received body and hand joint poses and the masked SMPL mesh. The mesh starts from the FBX bind pose and fits its bone lengths to the received 24-joint version 1 frame on `/xr/body/poses`. Its head follows the received body Head pose.
 - Select the controller model above the image. The overlay shows live values, including zero and negatives, with separate X and Y stick readings.
 - Toggle **Data Monitor** to open or close it. Select fields to plot. Set **Time** to 1–120 seconds and leave **Y min** or **Y max** blank for automatic bounds.
 - Views and overlays disappear when a topic goes offline. Their switches re-enable on valid data. Use `--stale-ms` to change the default one-second timeout.

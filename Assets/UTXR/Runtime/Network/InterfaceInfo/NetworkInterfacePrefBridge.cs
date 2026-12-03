@@ -16,7 +16,7 @@ namespace Network.InterfaceInfo
     {
         private TMP_Dropdown _dropdown;
         private NetworkInfoService _service;
-        private string _prefKey;
+        private PrefKey<string> _prefKey;
         private string _selectedId;
         private string _targetIp;
         private string _lastId;
@@ -40,14 +40,17 @@ namespace Network.InterfaceInfo
         public static void UnbindDropdown(TMP_Dropdown dropdown)
         {
             if (dropdown != null && dropdown.TryGetComponent<NetworkInterfacePrefBridge>(out var bridge))
+            {
+                bridge._configured = false;
                 bridge._onSelectionChanged = null;
+                bridge._dropdown.onValueChanged.RemoveListener(bridge.OnValueChanged);
+                bridge.Unsubscribe();
+            }
         }
 
-        public static string ResolvePreferredInterfaceId(string prefKey, string targetIp, string fallbackId = "")
+        public static string ResolvePreferredInterfaceId(string savedId, string targetIp)
         {
             var interfaces = NetworkInfoService.GetActiveInterfaces();
-            string savedId = string.IsNullOrEmpty(prefKey)
-                ? fallbackId : PlayerPrefsManager.GetString(prefKey, fallbackId);
 
             foreach (var item in interfaces)
             {
@@ -65,21 +68,11 @@ namespace Network.InterfaceInfo
         }
 
         /// <summary>Call once to bind; further updates follow the service's snapshot event.</summary>
-        public static void BindDropdown(TMP_Dropdown dropdown, string prefKey,
+        public static void BindDropdown(TMP_Dropdown dropdown, PrefKey<string> prefKey,
             string preferredInterfaceId, Action<NetworkInterfaceInfo, string> onSelectionChanged,
             string targetIp = null)
         {
-            if (dropdown == null)
-            {
-                string id = ResolvePreferredInterfaceId(prefKey, targetIp, preferredInterfaceId);
-                foreach (var item in NetworkInfoService.GetActiveInterfaces())
-                {
-                    if (!MatchesId(item.Info, id)) continue;
-                    onSelectionChanged?.Invoke(item.Info, item.LocalIp);
-                    break;
-                }
-                return;
-            }
+            if (dropdown == null) return;
 
             var bridge = dropdown.GetComponent<NetworkInterfacePrefBridge>();
             if (bridge == null) bridge = dropdown.gameObject.AddComponent<NetworkInterfacePrefBridge>();
@@ -89,20 +82,19 @@ namespace Network.InterfaceInfo
         private void Awake()
         {
             _dropdown = GetComponent<TMP_Dropdown>();
-            _dropdown.onValueChanged.AddListener(OnValueChanged);
         }
 
-        private void Configure(TMP_Dropdown dropdown, string prefKey, string preferredId,
+        private void Configure(TMP_Dropdown dropdown, PrefKey<string> prefKey, string preferredId,
             Action<NetworkInterfaceInfo, string> callback, string targetIp)
         {
             _dropdown = dropdown;
             _prefKey = prefKey;
             // Persisted user selection takes precedence when rebinding after a scene reload.
-            _selectedId = !string.IsNullOrEmpty(prefKey)
-                ? PlayerPrefsManager.GetString(prefKey, preferredId) : preferredId;
+            _selectedId = PlayerPrefsManager.Get(prefKey, preferredId);
             _targetIp = targetIp;
             _onSelectionChanged = callback;
             _notified = false;
+            if (!_configured) dropdown.onValueChanged.AddListener(OnValueChanged);
             _configured = true;
             if (isActiveAndEnabled) Subscribe();
             Refresh();
@@ -218,19 +210,17 @@ namespace Network.InterfaceInfo
 
         private void OnValueChanged(int index)
         {
-            if ((uint)index < (uint)_items.Count) ApplySelection(_items[index]);
+            if (_configured && isActiveAndEnabled && (uint)index < (uint)_items.Count) ApplySelection(_items[index]);
         }
 
         private void ApplySelection((NetworkInterfaceInfo Info, string LocalIp) item)
         {
             _selectedId = item.Info.Id;
-            if (!string.IsNullOrEmpty(_prefKey) &&
-                !string.Equals(PlayerPrefsManager.GetString(_prefKey, ""), _selectedId, StringComparison.Ordinal))
-                PlayerPrefsManager.SetString(_prefKey, _selectedId);
-
             if (_notified && string.Equals(_lastId, _selectedId, StringComparison.Ordinal) &&
                 string.Equals(_lastIp, item.LocalIp, StringComparison.Ordinal)) return;
 
+            if (PlayerPrefsManager.Get(_prefKey) != _selectedId)
+                PlayerPrefsManager.Set(_prefKey, _selectedId);
             _lastId = _selectedId;
             _lastIp = item.LocalIp;
             _notified = true;

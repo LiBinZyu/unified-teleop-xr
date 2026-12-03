@@ -10,9 +10,16 @@ import math
 import os
 from pathlib import Path
 import shutil
+import socket
 import sys
 from threading import Event, Lock, Thread
 import time
+from xml.sax.saxutils import quoteattr
+
+try:
+    import psutil
+except ImportError:
+    psutil = None
 
 
 ROOT = Path(__file__).resolve().parent
@@ -20,6 +27,7 @@ BUNDLE = ROOT / ".web-build" / "viewer.js"
 
 UINT32, ARRAY, POSE, TWIST, JOY = 14, 17, 29, 33, 50
 SENSOR_DATA, RELIABLE, TRANSIENT = 0, 1, 2
+BODY_TOPIC = "body/poses"
 
 
 def channels():
@@ -38,6 +46,7 @@ def channels():
             yield f"{label}_velocity", TWIST, SENSOR_DATA
             yield f"{label}_tracking_state", UINT32, TRANSIENT
     yield "controller/input", JOY, RELIABLE
+    yield BODY_TOPIC, ARRAY, SENSOR_DATA
 
 
 class Header(C.Structure):
@@ -61,7 +70,7 @@ class Layout(C.Structure):
     _fields_ = [("dim", Sequence), ("data_offset", C.c_uint32)]
 
 
-class HandArray(C.Structure):
+class FloatArray(C.Structure):
     _fields_ = [("layout", Layout), ("data", Sequence)]
 
 
@@ -148,7 +157,7 @@ class Reader:
         self.handle = check(native.create_subscriber(f"rt/xr/{name}".encode(), kind, qos), name)
         try:
             if kind in (JOY, ARRAY):
-                self.struct = Joy if kind == JOY else HandArray
+                self.struct = Joy if kind == JOY else FloatArray
                 self.size = native.sample_size(kind)
                 if self.size != C.sizeof(self.struct):
                     raise RuntimeError(f"{name}: plugin and bridge disagree on native message layout")
@@ -172,7 +181,8 @@ class Reader:
             if self.kind == JOY:
                 return {"axes": finite(sample.axes.values(C.c_float, 8)),
                         "buttons": sample.buttons.values(C.c_int32, 6)}
-            return finite(sample.data.values(C.c_float, 26 * 8 + 1))
+            length = 3 + 24 * 8 if self.name == BODY_TOPIC else 26 * 8
+            return finite(sample.data.values(C.c_float, length + 1))
         if self.kind == UINT32:
             return (self.scalar.value if check(
                 self.native.take_uint32(self.handle, C.byref(self.scalar)), self.name
@@ -198,35 +208,133 @@ class Reader:
         return self.last_sample
 
 
+def network_interfaces():
+    if psutil is None:
+        return []
+    stats = psutil.net_if_stats()
+    interfaces = {}
+    for name, addresses in psutil.net_if_addrs().items():
+        if name not in stats or not stats[name].isup:
+            continue
+        for entry in addresses:
+            if entry.family == socket.AF_INET:
+                address = ipaddress.IPv4Address(entry.address)
+                if not (address.is_unspecified or address.is_multicast):
+                    interfaces.setdefault(address, {"name": name, "address": str(address)})
+    return [interfaces[address] for address in sorted(
+        interfaces, key=lambda address: (address.is_loopback, interfaces[address]["name"].casefold(), address)
+    )]
+
+
+def discovery_config(address, peer):
+    if address is None and peer is not None:
+        return str(peer).encode()
+    interface = (f"<General><Interfaces><NetworkInterface address={quoteattr(address)}/>"
+                 "</Interfaces></General>" if address is not None else "")
+    discovery = (f"<Discovery><Peers><Peer address={quoteattr(str(peer))}/>"
+                 "</Peers></Discovery>" if peer is not None else "")
+    return (f'<CycloneDDS xmlns="https://cdds.io/config"><Domain id="any">'
+            f'{interface}{discovery}</Domain></CycloneDDS>').encode()
+
+
 @dataclass
 class Feed:
     domain: int
+    native: Native
+    stale: float
+    peer: ipaddress.IPv4Address | ipaddress.IPv6Address | None
+    custom_config: bool
 
     def __post_init__(self):
         self.lock = Lock()
         self.stop = Event()
-        self.payload = b'{"streams":{}}'
+        self.readers = []
+        self.address = None
+        self.generation = 0
+        self.error = None
+        self.set({})
 
-    def set(self, streams, error=None):
-        payload = json.dumps({"domain": self.domain, "streams": streams, "error": error},
-                             separators=(",", ":"), allow_nan=False).encode()
-        with self.lock:
-            self.payload = payload
+    def set(self, streams):
+        self.payload = json.dumps({
+            "domain": self.domain, "generation": self.generation, "streams": streams, "error": self.error,
+        }, separators=(",", ":"), allow_nan=False).encode()
 
-    def poll(self, readers, stale):
+    def open(self, address):
+        configuration = None if self.custom_config else discovery_config(address, self.peer)
         try:
-            while not self.stop.is_set():
-                now = time.monotonic()
-                active = {}
-                for reader in readers:
-                    sample = reader.update(now, stale)
-                    if sample is not None:
-                        active[reader.name] = sample
-                self.set(active)
-                self.stop.wait(max(0, 1 / 30 - (time.monotonic() - now)))
-        except Exception as error:
-            print(error, file=sys.stderr)
-            self.set({}, str(error))
+            check(self.native.init(self.domain, configuration), "create DDS participant")
+            for name, kind, qos in channels():
+                self.readers.append(Reader(self.native, name, kind, qos))
+        except Exception:
+            self.close()
+            raise
+
+    def close(self):
+        for reader in self.readers:
+            reader.close()
+        self.readers.clear()
+        self.native.shutdown()
+
+    @property
+    def network_lock(self):
+        if self.custom_config:
+            return "A custom Cyclone DDS configuration controls the network interface."
+        if psutil is None:
+            return "Install the subscriber Python requirements and restart the gateway to switch interfaces."
+        return None
+
+    def network_settings(self):
+        interfaces = network_interfaces() if self.network_lock is None else []
+        with self.lock:
+            return {"address": self.address, "interfaces": interfaces, "locked": self.network_lock}
+
+    def switch_interface(self, address):
+        if self.network_lock is not None:
+            raise ValueError(self.network_lock)
+        if address is not None and address not in {item["address"] for item in network_interfaces()}:
+            raise ValueError("This IPv4 address is not on an active gateway interface. Refresh the list.")
+        with self.lock:
+            if self.stop.is_set():
+                raise RuntimeError("The gateway is shutting down.")
+            if address == self.address and self.error is None:
+                return
+            previous = self.address
+            self.generation += 1
+            self.close()
+            try:
+                self.open(address)
+            except RuntimeError as error:
+                try:
+                    self.open(previous)
+                except RuntimeError as rollback:
+                    self.error = f"Could not restore the previous DDS interface: {rollback}"
+                else:
+                    self.error = None
+                self.set({})
+                raise RuntimeError(
+                    f"Could not switch DDS interface: {error}. {self.error or 'Previous selection restored.'}"
+                ) from error
+            self.address = address
+            self.error = None
+            self.set({})
+
+    def poll(self):
+        while not self.stop.is_set():
+            now = time.monotonic()
+            with self.lock:
+                if self.error is None:
+                    try:
+                        active = {}
+                        for reader in self.readers:
+                            sample = reader.update(now, self.stale)
+                            if sample is not None:
+                                active[reader.name] = sample
+                        self.set(active)
+                    except Exception as error:
+                        print(error, file=sys.stderr)
+                        self.error = str(error)
+                        self.set({})
+            self.stop.wait(max(0, 1 / 30 - (time.monotonic() - now)))
 
 
 def load_web_assets():
@@ -238,17 +346,47 @@ def load_web_assets():
         "/": ("text/html; charset=utf-8", (ROOT / "page.html.in").read_bytes()),
         "/style.css": ("text/css; charset=utf-8", (ROOT / "style.css").read_bytes()),
         "/viewer.js": ("text/javascript; charset=utf-8", bundle),
+        "/assets/mosh_cmu_7516_f_lbs_10_207_0_v1.0.2.fbx": (
+            "application/octet-stream", (ROOT / "assets/mosh_cmu_7516_f_lbs_10_207_0_v1.0.2.fbx").read_bytes()
+        ),
     }
 
 
 class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
+    def allowed_origin(self, required=False):
         host = self.headers.get("Host")
-        if host not in self.server.allowed_hosts:
+        origin = self.headers.get("Origin")
+        return host in self.server.allowed_hosts and (
+            origin == f"http://{host}" or (not required and origin is None)
+        )
+
+    def local_client(self):
+        address = ipaddress.ip_address(self.client_address[0])
+        return address.is_loopback or self.client_address[0] == self.server.server_address[0]
+
+    def send_json(self, status, message):
+        payload = json.dumps(message, separators=(",", ":")).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self):
+        if not self.allowed_origin():
             self.send_error(403)
             return
-        if self.headers.get("Origin") not in (None, f"http://{host}"):
-            self.send_error(403)
+        if self.path == "/api/network":
+            if not self.local_client():
+                self.send_json(403, {"error": "Open the viewer on the gateway host to switch interfaces."})
+                return
+            try:
+                settings = self.server.feed.network_settings()
+            except OSError as error:
+                self.send_json(500, {"error": f"Cannot list gateway interfaces: {error}"})
+            else:
+                self.send_json(200, settings)
             return
         if self.path == "/events":
             self.send_events()
@@ -263,6 +401,41 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)
+
+    def do_POST(self):
+        if self.path != "/api/network":
+            self.send_error(404)
+            return
+        if not self.allowed_origin(required=True) or not self.local_client():
+            self.send_json(403, {"error": "Interface changes require a local, same-origin request."})
+            return
+        if self.headers.get_content_type() != "application/json":
+            self.send_json(415, {"error": "Expected application/json."})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 128:
+                raise ValueError()
+            self.connection.settimeout(3)
+            request = json.loads(self.rfile.read(length))
+            if not isinstance(request, dict) or request.keys() != {"address"}:
+                raise ValueError()
+            address = request["address"]
+            if address is not None:
+                if not isinstance(address, str):
+                    raise ValueError()
+                address = str(ipaddress.IPv4Address(address))
+        except (ValueError, TimeoutError):
+            self.send_json(400, {"error": "Expected a local IPv4 address or null for Automatic."})
+            return
+        try:
+            self.server.feed.switch_interface(address)
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+        except (OSError, RuntimeError) as error:
+            self.send_json(500, {"error": str(error)})
+        else:
+            self.send_json(200, {"address": address})
 
     def send_events(self):
         self.connection.settimeout(3)
@@ -310,17 +483,13 @@ def main():
         except (OSError, UnicodeError, ValueError) as error:
             parser.error(f"cannot read DDS configuration: {error}")
 
-    native, worker, readers = None, None, []
-    initialized = False
-    feed = Feed(args.domain)
+    native, worker, feed = None, None, None
     try:
         web_assets = load_web_assets()
         native = Native(library_path(args.library))
-        peer = str(args.peer).encode() if args.peer else None
-        check(native.init(args.domain, peer), "create DDS participant")
-        initialized = True
-        for name, kind, qos in channels():
-            readers.append(Reader(native, name, kind, qos))
+        custom_config = bool(args.config or (not args.peer and os.getenv("CYCLONEDDS_URI")))
+        feed = Feed(args.domain, native, args.stale_ms / 1000, args.peer, custom_config)
+        feed.open(None)
         address = str(args.bind)
         with ThreadingHTTPServer((address, args.port), Handler) as server:
             server.web_assets, server.feed = web_assets, feed
@@ -328,7 +497,7 @@ def main():
             server.allowed_hosts = {f"{host}:{server.server_port}" for host in addresses}
             if server.server_port == 80:
                 server.allowed_hosts.update(addresses)
-            worker = Thread(target=feed.poll, args=(readers, args.stale_ms / 1000), daemon=True)
+            worker = Thread(target=feed.poll, daemon=True)
             worker.start()
             print(f"http://{address}:{server.server_port}/  ·  DDS domain {args.domain}", flush=True)
             server.serve_forever()
@@ -338,13 +507,13 @@ def main():
         print(f"Subscriber: {error}", file=sys.stderr)
         return 1
     finally:
-        feed.stop.set()
+        if feed:
+            feed.stop.set()
         if worker:
             worker.join()
-        for reader in readers:
-            reader.close()
-        if initialized:
-            native.shutdown()
+        if feed:
+            with feed.lock:
+                feed.close()
         if native:
             native.close()
     return 0

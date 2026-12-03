@@ -1,33 +1,31 @@
-using UnityEngine;
+using System;
 using TMPro;
+using UnityEngine;
 using UTXR.Prefs;
-using UTXR.Audio;
 
 namespace UTXR.UI.Localization
 {
-    /// <summary>
-    /// Bridges the Language TMP_Dropdown to PlayerPrefs and synchronizes with UILanguageManager.
-    /// </summary>
     public class LanguagePlayerPrefsBridge : MonoBehaviour
     {
-        [Header("UI Dropdown Reference")]
         [SerializeField] private TMP_Dropdown languageDropdown;
+        private IDisposable _binding;
 
-        private void Start()
+        private void Awake()
         {
-            if (languageDropdown == null)
-            {
-                languageDropdown = GetComponent<TMP_Dropdown>();
-            }
+            if (languageDropdown == null) languageDropdown = GetComponent<TMP_Dropdown>();
+        }
 
-            LanguageType defaultLang = UILanguageManager.Instance != null 
-                ? UILanguageManager.Instance.CurrentLanguage 
-                : LanguageType.en_Au;
+        private void OnEnable()
+        {
+            var key = UILanguageManager.LanguagePref;
+            _binding = PrefsUI.Bind(languageDropdown, key, PlayerPrefsManager.Get(key),
+                language => UILanguageManager.Instance?.SetLanguage(language));
+        }
 
-            PlayerPrefsManager.Bind(languageDropdown, UILanguageManager.PREF_KEY_LANGUAGE, defaultLang, lang =>
-            {
-                UILanguageManager.Instance?.SetLanguage(lang);
-            });
+        private void OnDisable()
+        {
+            _binding?.Dispose();
+            _binding = null;
         }
     }
 }

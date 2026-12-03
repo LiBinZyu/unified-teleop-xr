@@ -26,9 +26,8 @@ namespace UTXR.UI
         public TMP_Text selfIpText;
         public TMP_Text statusText;
 
-        private const string TargetKey = "Dds_TargetIp";
-        private const string InterfaceKey = "Dds_InterfaceId";
         private readonly List<string> _peers = new();
+        private IDisposable _targetBinding;
         private string _interfaceId, _error;
         private bool _initialized, _scanning;
         private bool _ipInteractable, _interfaceInteractable, _peersInteractable;
@@ -47,18 +46,24 @@ namespace UTXR.UI
                     _ipInteractable = targetIpInputField.interactable;
                     _interfaceInteractable = interfaceDropdown.interactable;
                     _peersInteractable = ipDropdown != null && ipDropdown.interactable;
-                    targetIpInputField.SetTextWithoutNotify(PlayerPrefsManager.GetString(TargetKey, targetIpInputField.text));
                     _initialized = true;
                 }
                 router.PublishingChanged += HandlePublishingChanged;
-                serviceToggle.onValueChanged.AddListener(SetPublishing);
-                targetIpInputField.onEndEdit.AddListener(CommitTarget);
+                serviceToggle.onValueChanged.AddListener(HandleServiceToggleChanged);
+                _targetBinding = PrefsUI.Bind(targetIpInputField,
+                    PlayerPrefsManager.Get(DdsPrefs.TargetIp, targetIpInputField.text), CommitTarget);
                 if (ipDropdown != null) ipDropdown.onValueChanged.AddListener(SelectPeer);
                 RefreshNetworkInterfaces();
                 RebuildPeers();
-                Synchronize(); // Reflect the router; never restore a saved "running" flag.
+                HandlePublishingChanged(router.IsPublishing);
             }
             catch (Exception error) { Report(error); enabled = false; }
+        }
+
+        private void HandleServiceToggleChanged(bool publish)
+        {
+            if (router == null || publish != router.IsPublishing)
+                SetPublishing(publish);
         }
 
         public void SetPublishing(bool publish)
@@ -76,7 +81,7 @@ namespace UTXR.UI
                         throw new InvalidOperationException("The selected network interface is unavailable.");
                     string xml = DdsConfig.BuildCycloneDdsXml(local, new[] { target },
                         bindMatchingInterface: true, allowMulticast: true, autodetermine: false);
-                    PlayerPrefsManager.SetString(TargetKey, target);
+                    PlayerPrefsManager.Set(DdsPrefs.TargetIp, target);
                     calledRouter = true;
                     router.StartPublishing(router.DomainId, xml, nic.Id);
                 }
@@ -97,7 +102,7 @@ namespace UTXR.UI
         {
             try
             {
-                NetworkInterfacePrefBridge.BindDropdown(interfaceDropdown, InterfaceKey, _interfaceId,
+                NetworkInterfacePrefBridge.BindDropdown(interfaceDropdown, DdsPrefs.InterfaceId, _interfaceId,
                     HandleInterfaceChanged, targetIpInputField.text);
             }
             catch (Exception error) { Report(error); }
@@ -111,7 +116,7 @@ namespace UTXR.UI
 
         private void CommitTarget(string value)
         {
-            try { RequireStopped(); PlayerPrefsManager.SetString(TargetKey, ValidateAddress(value)); RefreshNetworkInterfaces(); _error = null; Synchronize(); }
+            try { RequireStopped(); PlayerPrefsManager.Set(DdsPrefs.TargetIp, ValidateAddress(value)); RefreshNetworkInterfaces(); _error = null; Synchronize(); }
             catch (Exception error) { Report(error); }
         }
 
@@ -177,7 +182,7 @@ namespace UTXR.UI
         {
             if (!_initialized || router == null || serviceToggle == null || targetIpInputField == null || interfaceDropdown == null) return;
             bool running = router.IsPublishing;
-            ToggleImageHelper.SetIsOnWithoutNotify(serviceToggle, running);
+            serviceToggle.isOn = running;
             targetIpInputField.interactable = !running && _ipInteractable;
             interfaceDropdown.interactable = !running && _interfaceInteractable;
             if (ipDropdown != null) ipDropdown.interactable = !running && _peersInteractable;
@@ -193,8 +198,9 @@ namespace UTXR.UI
         {
             ++_generation; _scanning = false;
             if (router != null) router.PublishingChanged -= HandlePublishingChanged;
-            if (serviceToggle != null) serviceToggle.onValueChanged.RemoveListener(SetPublishing);
-            if (targetIpInputField != null) targetIpInputField.onEndEdit.RemoveListener(CommitTarget);
+            if (serviceToggle != null) serviceToggle.onValueChanged.RemoveListener(HandleServiceToggleChanged);
+            _targetBinding?.Dispose();
+            _targetBinding = null;
             NetworkInterfacePrefBridge.UnbindDropdown(interfaceDropdown);
             if (ipDropdown != null) ipDropdown.onValueChanged.RemoveListener(SelectPeer);
         }

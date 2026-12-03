@@ -1,0 +1,299 @@
+// HLSL port of row_flow_experiment depth_preprocess.comp, tensor_prep.comp and stereo_sample.comp.
+#pragma kernel PreprocessFlow
+#pragma kernel SampleStereo
+#pragma kernel PrepareRowFlow
+#pragma kernel ComposeRowFlow
+
+#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+#include "Record3DDepthGrid.hlsl"
+
+Texture2DArray<float4> _RgbRingArray;
+Texture2DArray<float> _DepthRingArray;
+RWTexture2D<float4> _FlowWrite;
+Texture2D<float4> _FlowRead;
+RWTexture2D<unorm float4> _Stereo;
+RWStructuredBuffer<uint> _HasDepth;
+RWStructuredBuffer<float> _RowInput;
+StructuredBuffer<float> _RowOutput;
+RWTexture2D<float4> _RowFlowWrite;
+Texture2D<float4> _RowFlowRead;
+SamplerState sampler_linear_clamp;
+
+int4 _Size; // Decoded width/height and output eye width/height.
+int2 _DepthSize;
+int _DepthStride;
+int _FlipY;
+float4 _DepthRange; // Disparity normalization near/far in meters, backing RGB array width/height.
+int _Slice;
+int _UseStereo;
+int _LinearInput;
+int _UseRowFlow;
+int _RowFlowSymmetric;
+int _WifiDepthPrepared;
+int _EdgeAware;
+int _ImageRotation;
+static const uint RowWidth = 256;
+static const uint RowHeight = 192;
+static const float Convergence = 0.5;
+
+static const float Divergence = 0.025;
+
+groupshared float tileDisp[20][20];
+groupshared uint tileRgb[20][20];
+groupshared uint groupHasDepth;
+
+float depthToDisp(float z) {
+    float invMin = 1.0 / max(_DepthRange.x, 1e-4);
+    float invMax = 1.0 / max(_DepthRange.y, _DepthRange.x + 1e-3);
+    float invZ = 1.0 / clamp(z, _DepthRange.x, _DepthRange.y);
+    return clamp((invZ - invMax) / (invMin - invMax), 0.0, 1.0);
+}
+
+uint packRgb555(float3 rgb) {
+    int3 c5 = int3(round(clamp(rgb, 0.0, 1.0) * 31.0));
+    return (uint(c5.r) & 31u) | ((uint(c5.g) & 31u) << 5u) | ((uint(c5.b) & 31u) << 10u);
+}
+
+float3 unpackRgb555(uint packedVal) {
+    return float3(
+        float(packedVal & 31u),
+        float((packedVal >> 5u) & 31u),
+        float((packedVal >> 10u) & 31u)
+    ) / 31.0;
+}
+
+void loadSample(int x, int y, out float outDisp, out uint outRgb555) {
+    int2 pixel = clamp(int2(x, y), 0, _DepthSize - 1);
+    // WebRTC already aligns the decoded depth to RGB and marks invalid samples with zero.
+    float z = _DepthRingArray.Load(int4(pixel, _Slice, 0));
+    float2 rgbPixel = float2(DepthCellCenter(pixel.x, _Size.x, _DepthStride, false),
+                             DepthCellCenter(pixel.y, _Size.y, _DepthStride, _FlipY != 0));
+    float2 rgbUv = (clamp(rgbPixel, 0.0, _Size.xy - 1) + 0.5) / _DepthRange.zw;
+    float3 rgb = _RgbRingArray.SampleLevel(sampler_linear_clamp, float3(rgbUv, _Slice), 0).rgb;
+    outRgb555 = packRgb555(_LinearInput != 0 ? LinearToSRGB(rgb) : rgb);
+
+    if (z <= 0.0) {
+        outDisp = -1.0;
+    } else {
+        outDisp = depthToDisp(z);
+    }
+}
+
+[numthreads(16, 16, 1)]
+void PreprocessFlow(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID,
+    uint3 group : SV_GroupID, uint threadIndex : SV_GroupIndex)
+{
+    uint gx = id.x, gy = id.y;
+    uint lx = local.x, ly = local.y;
+    bool inside = gx < (uint)_DepthSize.x && gy < (uint)_DepthSize.y;
+    if (threadIndex == 0) groupHasDepth = 0;
+
+    if (_WifiDepthPrepared != 0)
+    {
+        float z = inside ? _DepthRingArray.Load(int4(id.xy, _Slice, 0)) : 0.0;
+        tileDisp[ly + 2][lx + 2] = z > 0.0 ? depthToDisp(z) : -1.0;
+    }
+    else
+    {
+        int bx = int(group.x * 16u) - 2;
+        int by = int(group.y * 16u) - 2;
+        for (uint i = threadIndex; i < 400u; i += 256u) {
+            int tx = int(i % 20u);
+            int ty = int(i / 20u);
+            float d;
+            uint r5;
+            loadSample(bx + tx, by + ty, d, r5);
+            tileDisp[ty][tx] = d;
+            tileRgb[ty][tx] = r5;
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (inside && tileDisp[ly + 2][lx + 2] >= 0.0) InterlockedOr(groupHasDepth, 1u);
+    GroupMemoryBarrierWithGroupSync();
+    if (threadIndex == 0 && groupHasDepth != 0) InterlockedOr(_HasDepth[0], 1u);
+    if (!inside) return;
+
+    int sx0 = int(lx) + 2;
+    int sy0 = int(ly) + 2;
+
+    float centerD = tileDisp[sy0][sx0];
+    float filteredDisp = centerD;
+
+    if (_WifiDepthPrepared == 0)
+    {
+        float3 centerRgb = unpackRgb555(tileRgb[sy0][sx0]);
+        // 1. 3x3 outlier/spike suppression + background-biased hole recovery
+        float minN = 1.0;
+        float maxN = 0.0;
+        float sumN = 0.0;
+        float cntN = 0.0;
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0) continue;
+                float nd = tileDisp[sy0 + dy][sx0 + dx];
+                if (nd >= 0.0) {
+                    minN = min(minN, nd);
+                    maxN = max(maxN, nd);
+                    sumN += nd;
+                    cntN += 1.0;
+                }
+            }
+        }
+        float refD = centerD;
+        if (refD < 0.0) {
+            if (cntN >= 2.0) {
+                // Prefer farthest valid disparity (minN) to avoid foreground halo spikes in holes
+                refD = minN;
+            }
+        } else if (cntN >= 3.0) {
+            float avgN = sumN / cntN;
+            if (abs(refD - avgN) > 0.025 && (refD > maxN + 0.015 || refD < minN - 0.015)) {
+                refD = clamp(refD, minN, maxN);
+            }
+        }
+
+        // 2. 5x5 RGB-guided Joint Bilateral Filter in disparity space (soft Gaussian weights)
+        if (refD >= 0.0) {
+            float wSum = 0.0;
+            float dSum = 0.0;
+            const float inv2SigmaS = -0.14;
+            const float inv2SigmaD = -1.0 / (2.0 * 0.065 * 0.065);
+            const float inv2SigmaC = -1.0 / (2.0 * 0.120 * 0.120);
+
+            for (int dy = -2; dy <= 2; ++dy) {
+                for (int dx = -2; dx <= 2; ++dx) {
+                    float nd = tileDisp[sy0 + dy][sx0 + dx];
+                    if (nd < 0.0) continue;
+                    float3 nRgb = unpackRgb555(tileRgb[sy0 + dy][sx0 + dx]);
+                    float dd = nd - refD;
+                    float3 dc = nRgb - centerRgb;
+                    float w = exp(inv2SigmaS * float(dx * dx + dy * dy)
+                                  + inv2SigmaD * dd * dd
+                                  + inv2SigmaC * dot(dc, dc));
+                    wSum += w;
+                    dSum += w * nd;
+                }
+            }
+            filteredDisp = (wSum > 1e-5) ? (dSum / wSum) : refD;
+        } else {
+            filteredDisp = -1.0;
+        }
+    }
+
+    // Temporal stabilization is handled in the shared, optional depth filter.
+    float disparity = max(0.0, filteredDisp);
+    int viewWidth = (_ImageRotation & 1) == 0 ? _DepthSize.x : _DepthSize.y;
+    float dx = (disparity - Convergence) * Divergence * ((float)max(_DepthSize.x, _DepthSize.y) / viewWidth);
+    _FlowWrite[id.xy] = float4(-dx, dx, disparity, filteredDisp >= 0.0 ? 1.0 : 0.0);
+}
+
+float4 SampleGrid(Texture2D<float4> field, float2 grid01, float2 size)
+{
+    float2 uv = (saturate(grid01) * (size - 1) + 0.5) / size;
+    return field.SampleLevel(sampler_linear_clamp, uv, 0);
+}
+
+float2 RotateGrid(float2 uv, int turns)
+{
+    if (turns == 1) return float2(1 - uv.y, uv.x);
+    if (turns == 2) return 1 - uv;
+    if (turns == 3) return float2(uv.y, 1 - uv.x);
+    return uv;
+}
+
+float4 SampleCaptureFlow(float2 view)
+{
+    return SampleGrid(_FlowRead, RotateGrid(view, (4 - _ImageRotation) & 3), _DepthSize);
+}
+
+float4 SampleStereoFlow(float2 view)
+{
+    if (_UseRowFlow != 0)
+        return SampleGrid(_RowFlowRead, view, float2(RowWidth, RowHeight));
+    return SampleCaptureFlow(view);
+}
+
+[numthreads(16, 16, 1)]
+void PrepareRowFlow(uint3 id : SV_DispatchThreadID)
+{
+    const uint plane = RowWidth * RowHeight;
+    uint left = id.y * RowWidth + id.x;
+    float2 uv = float2(id.xy) / float2(RowWidth - 1u, RowHeight - 1u);
+    float disparity = SampleCaptureFlow(uv).b;
+    float divergence = Divergence * (0.5 * RowWidth / 32.0);
+    _RowInput[left] = disparity;
+    _RowInput[left + plane] = divergence;
+    _RowInput[left + 2u * plane] = -divergence * Convergence;
+    if (_RowFlowSymmetric == 0)
+    {
+        uint right = 3u * plane + id.y * RowWidth + (RowWidth - 1u - id.x);
+        _RowInput[right] = disparity;
+        _RowInput[right + plane] = divergence;
+        _RowInput[right + 2u * plane] = -divergence * Convergence;
+    }
+}
+
+[numthreads(16, 16, 1)]
+void ComposeRowFlow(uint3 id : SV_DispatchThreadID)
+{
+    uint left = id.y * RowWidth + id.x;
+    float scale = 1.0 / (RowWidth / 2u - 1u);
+    float dl = _RowOutput[left];
+    float dr = dl;
+    if (_RowFlowSymmetric == 0)
+    {
+        uint right = RowWidth * RowHeight + id.y * RowWidth + (RowWidth - 1u - id.x);
+        dr = _RowOutput[right];
+    }
+    float2 uv = float2(id.xy) / float2(RowWidth - 1u, RowHeight - 1u);
+    _RowFlowWrite[id.xy] = float4(dl * scale, -dr * scale, SampleCaptureFlow(uv).ba);
+}
+
+float2 WarpEye(float2 grid, uint eye)
+{
+    // Work in display coordinates so a rolled image still has horizontal stereo disparity.
+    float2 view = RotateGrid(grid, _ImageRotation);
+    float4 flow = SampleStereoFlow(view);
+    float2 target = view * 2 - 1;
+    target.x += eye == 0 ? flow.x : flow.y;
+    if (_EdgeAware != 0 && flow.a > 0.5)
+    {
+        float bleed = smoothstep(0.15, 0.28, SampleStereoFlow(target * 0.5 + 0.5).b - flow.b);
+        if (bleed > 0.001)
+        {
+            int viewWidth = (_ImageRotation & 1) == 0 ? _DepthSize.x : _DepthSize.y;
+            float flowWidth = _UseRowFlow != 0 ? RowWidth : viewWidth;
+            float stepX = (eye == 0 ? -1.0 : 1.0) * 1.5 / flowWidth;
+            float2 candidate = target;
+            for (int tap = 1; tap <= 3; ++tap)
+            {
+                candidate.x = target.x + tap * stepX;
+                if (SampleStereoFlow(candidate * 0.5 + 0.5).b <= flow.b + 0.10) break;
+            }
+            target = lerp(target, candidate, bleed);
+        }
+    }
+    return RotateGrid(target * 0.5 + 0.5, (4 - _ImageRotation) & 3);
+}
+
+float3 SampleRgb(float2 pixel)
+{
+    float2 uv = (clamp(pixel, 0, _Size.xy - 1) + 0.5) / _DepthRange.zw;
+    return _RgbRingArray.SampleLevel(sampler_linear_clamp, float3(uv, _Slice), 0).rgb;
+}
+
+[numthreads(16, 16, 1)]
+void SampleStereo(uint3 id : SV_DispatchThreadID)
+{
+    uint eyeWidth = _Size.z;
+    uint eye = id.x / eyeWidth;
+    if (id.y >= (uint)_Size.w || eye >= (_UseStereo != 0 ? 2u : 1u)) return;
+
+    float2 pixel = float2(id.x % eyeWidth, _Size.w - 1 - id.y);
+    float2 grid01 = pixel / max(_Size.zw - 1, 1);
+    if (_UseStereo != 0 && _HasDepth[0] != 0)
+        grid01 = WarpEye(grid01, eye);
+    _Stereo[id.xy] = float4(SampleRgb(grid01 * (_Size.xy - 1)), 1);
+}

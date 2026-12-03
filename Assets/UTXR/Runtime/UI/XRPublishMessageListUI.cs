@@ -61,7 +61,7 @@ namespace UTXR.UI
             var messages = _boundConfiguration.Messages;
             for (int i = 0; i < _items.Count; i++)
                 if (_items[i] != null)
-                    ToggleImageHelper.SetIsOnWithoutNotify(_items[i].GetComponentInChildren<Toggle>(true), messages[i].Option.enabled);
+                    ToggleHelper.SetIsOnWithoutNotify(_items[i].GetComponentInChildren<Toggle>(true), messages[i].Option.enabled);
         }
 
         private void Unbind()

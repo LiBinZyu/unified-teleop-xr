@@ -38,7 +38,7 @@ namespace UTXR.Publishing
         {
             if (!XRDeviceStateCore.IsFinite(pose.position) || !XRDeviceStateCore.IsFinite(pose.rotation))
                 throw new InvalidOperationException($"Non-finite pose at record offset {offset}.");
-            DdsConfig.UnityToRos(pose.position, pose.rotation, out var x, out var y, out var z, out var qx, out var qy, out var qz, out var qw);
+            UnityRosCoordinates.UnityToRos(pose.position, pose.rotation, out var x, out var y, out var z, out var qx, out var qy, out var qz, out var qw);
             buffer[offset] = (float)x; buffer[offset + 1] = (float)y; buffer[offset + 2] = (float)z;
             buffer[offset + 3] = (float)qx; buffer[offset + 4] = (float)qy; buffer[offset + 5] = (float)qz; buffer[offset + 6] = (float)qw;
         }

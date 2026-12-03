@@ -99,7 +99,7 @@ The plugin is `build_desktop/plugin/libcdds_plugin.so` on Linux and `build_deskt
 | --- | --- |
 | `Plugins/` | The native plugin and its Cyclone DDS runtime for each platform. |
 | `Runtime/` | `CycloneDDS.Runtime` and the managed P/Invoke bindings in `CddsNative.cs`. |
-| `Samples/` | `DdsPublisher.cs` and its input channel examples. |
+| `Samples/` | `TransformPosePublisher.cs`, which publishes a GameObject's world pose. |
 | `Editor/` | `CycloneDDS.Editor` and the array interoperability test in `CddsArrayTests.cs`. |
 
 ## Verify the connection
@@ -114,7 +114,7 @@ Make the matching `ddsc.dll` available to Windows, then run the executable from 
 
 ### Unity
 
-1. Add `DdsPublisher` to a GameObject and configure its input channels.
+1. Add `TransformPosePublisher` to an object in an empty scene.
 2. Set the receiver IP and match its DDS domain ID. The default domain is `0`.
-3. Set each channel's DDS topic to match the receiver. For example, use `xr/head/pose` if that is the name on a native DDS reader, or `rt/xr/head/pose` for the ROS 2 topic `/xr/head/pose`.
-4. Enter Play Mode and check the publisher Inspector. The matched subscriber count increases when the receiving endpoint connects, and the published frame count advances as samples are sent.
+3. Enter Play Mode and move the object. On the ROS 2 receiver, run `ros2 topic echo /object/pose`. The sample publishes to `rt/object/pose` by default.
+4. Disable the component or exit Play Mode to release the DDS session.

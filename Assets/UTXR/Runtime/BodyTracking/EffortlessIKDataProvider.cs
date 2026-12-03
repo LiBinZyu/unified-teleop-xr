@@ -1,10 +1,7 @@
-﻿using UTXR.Core;
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.Events;
-using System;
 using System.Collections;
 using RootMotion.FinalIK;
-using Unity.Collections;
 
 namespace UTXR.BodyTracking
 {
@@ -44,7 +41,9 @@ namespace UTXR.BodyTracking
         public UnityEvent onCalibrationSessionEnded = new UnityEvent();
         
         // IBodyDataProvider Implementation
-        public bool IsTrackingDataValid { get; private set; }
+        public bool IsTrackingDataValid => _providerRunning && _hasCalibration
+            && ik != null && ik.isActiveAndEnabled && ik.solver.initiated
+            && ik.solver.spine.headTarget != null && ik.solver.IKPositionWeight > 0f && ik.solver.LOD < 2;
 
         /// <summary>
         /// VRIK solver computes bone transforms only; it does not provide native joint velocity interface.
@@ -57,7 +56,9 @@ namespace UTXR.BodyTracking
         public bool HasJointAccelerations => false;
         
         private Transform virtualNeckTracker;
-        private bool isCalibrating = false;
+        private bool isCalibrating;
+        private bool _providerRunning;
+        private bool _hasCalibration;
         
         // Cache the 24 SMPL joints for quick access in LateUpdate
         private Transform[] _smplJoints;
@@ -79,7 +80,7 @@ namespace UTXR.BodyTracking
         private void Start()
         {
             // Ensure VRIK solver is disabled on start if tracking provider has not been started yet
-            if (!IsTrackingDataValid && ik != null)
+            if (!_providerRunning && ik != null)
             {
                 ik.enabled = false;
             }
@@ -92,26 +93,25 @@ namespace UTXR.BodyTracking
 
         public void StartProvider()
         {
+            if (_providerRunning || !isActiveAndEnabled) return;
+            if (ik != null && ik.references.root == null) AssignSMPLReferences();
+            if (ik == null || !ik.references.isFilled)
+            {
+                Debug.LogWarning("[EffortlessIK] Cannot start: missing VRIK or skeleton references.", this);
+                return;
+            }
+
             UpdateBoneMappingFromVRIK();
-            
-            // Auto-assign VRIK references if not set by the user in the Inspector
-            if (ik != null && ik.references.root == null)
-            {
-                AssignSMPLReferences();
-                UpdateBoneMappingFromVRIK();
-            }
-
-            if (ik != null)
-            {
-                ik.enabled = true;
-            }
-
-            IsTrackingDataValid = true;
+            _providerRunning = true;
+            ik.enabled = true;
+            if (!_hasCalibration) Debug.Log("[EffortlessIK] Waiting for calibration before publishing body poses.", this);
         }
 
         public void StopProvider()
         {
-            IsTrackingDataValid = false;
+            _providerRunning = false;
+            if (ik != null)
+                ik.enabled = false;
 
             if (isCalibrating)
             {
@@ -120,17 +120,9 @@ namespace UTXR.BodyTracking
                 onCalibrationSessionEnded?.Invoke();
             }
 
-            if (ik != null)
-            {
-                ik.enabled = false;
-            }
         }
 
-        public void TriggerCalibration()
-        {
-            if (!isCalibrating)
-                StartCoroutine(CalibrationRoutine());
-        }
+        public void TriggerCalibration() => Calibrate();
 
         public void UpdateSkeleton(BodyTrackingSkeletonFactory factory, Vector3 originPos, Quaternion invOriginRot, bool applyOriginOffset)
         {
@@ -228,29 +220,29 @@ namespace UTXR.BodyTracking
         [ContextMenu("Toggle Neck Worn Mode")]
         public void ToggleTrackerMode()
         {
-            useNeckWornMode = !useNeckWornMode;
-            Debug.Log($"[EffortlessIK] Switched Mode. Use Neck Worn Mode: {useNeckWornMode}");
-            if (!isCalibrating && IsTrackingDataValid) InstantCalibrate();
+            SetNeckWornMode(!useNeckWornMode);
         }
         
         public void SetNeckWornMode(bool useNeckWorn)
         {
+            if (isCalibrating || useNeckWornMode == useNeckWorn) return;
             useNeckWornMode = useNeckWorn;
-            if (!isCalibrating && IsTrackingDataValid) InstantCalibrate();
+            if (_hasCalibration)
+                _hasCalibration = _providerRunning && InstantCalibrate();
         }
         
 
         [ContextMenu("Start Calibration")]
         public void Calibrate()
         {
-            if (isCalibrating) return;
+            if (!_providerRunning || !isActiveAndEnabled || isCalibrating) return;
             StartCoroutine(CalibrationRoutine());
         }
 
         private IEnumerator CalibrationRoutine()
         {
             isCalibrating = true;
-            IsTrackingDataValid = false;
+            _hasCalibration = false;
             onCalibrationStarted?.Invoke();
             
             Debug.Log($"[EffortlessIK] Calibration started. Please stretch arms fully (T-Pose) for {calibrationDuration} seconds...");
@@ -278,45 +270,36 @@ namespace UTXR.BodyTracking
                 yield return null;
             }
             
-            // Validate Head Height Drift Check
-            if (activeHeadTracker == null || activeHeadTracker.position.y > 2.0f)
+            if (_providerRunning && activeHeadTracker != null && activeHeadTracker.position.y <= 2.0f &&
+                CalibrateWithArmReach(maxLeftReach, maxRightReach))
             {
-                float invalidHeight = activeHeadTracker != null ? activeHeadTracker.position.y : 0f;
-                Debug.LogError($"[EffortlessIK] Calibration Failed. Head tracker height is invalid ({invalidHeight}m > 2.0m). Potential XR Drift.");
-                onCalibrationFailed?.Invoke();
-                yield return new WaitForSeconds(2f);
-                onCalibrationSessionEnded?.Invoke();
-                isCalibrating = false;
-                yield break;
+                _hasCalibration = true;
+                onCalibrationSucceeded?.Invoke();
+                Debug.Log("[EffortlessIK] Auto-Proportion Calibration Complete!");
             }
-            
-            Debug.Log($"[EffortlessIK] Measurement complete. Max Left Reach: {maxLeftReach:F2}m, Max Right Reach: {maxRightReach:F2}m");
-            
-            // 1. Initial Calibration to get the correct Root Scale based on Head height
-            InstantCalibrate();
-            
-            // Disable VRIK before modifying bone lengths and re-initiating to prevent native crashes
-            ik.enabled = false;
-            
-            // 2. Adjust local bone lengths to match the measured maximum reach
-            AdjustArmLengths(maxLeftReach, maxRightReach);
-            
-            // 3. Re-initiate IK solver so it reads the new bone lengths
-            ik.solver.Initiate(ik.transform);
-            
-            ik.enabled = true;
-            
-            // 4. Run Calibration again so IK targets are correctly placed on the newly sized arms
-            InstantCalibrate();
-            
-            IsTrackingDataValid = true;
-            
-
-            onCalibrationSucceeded?.Invoke();
-            Debug.Log("[EffortlessIK] Auto-Proportion Calibration Complete!");
+            else
+            {
+                Debug.LogError("[EffortlessIK] Calibration failed. Check head tracker height, both hand trackers, and VRIK references.", this);
+                onCalibrationFailed?.Invoke();
+            }
             yield return new WaitForSeconds(2f);
-            onCalibrationSessionEnded?.Invoke();
             isCalibrating = false;
+            onCalibrationSessionEnded?.Invoke();
+        }
+
+        private bool CalibrateWithArmReach(float maxLeftReach, float maxRightReach)
+        {
+            if (ik == null || controller_l_tracker == null || controller_r_tracker == null ||
+                ik.references.leftHand == null || ik.references.rightHand == null ||
+                !(maxLeftReach > 0f && maxRightReach > 0f) ||
+                !float.IsFinite(maxLeftReach) || !float.IsFinite(maxRightReach) || !InstantCalibrate())
+                return false;
+
+            ik.enabled = false;
+            AdjustArmLengths(maxLeftReach, maxRightReach);
+            ik.solver.Initiate(ik.transform);
+            ik.enabled = true;
+            return InstantCalibrate();
         }
 
         private void AdjustArmLengths(float maxLeftReach, float maxRightReach)
@@ -355,7 +338,7 @@ namespace UTXR.BodyTracking
         {
             Transform activeHeadTracker = head_tracker;
             
-            if (useNeckWornMode)
+            if (useNeckWornMode && head_tracker != null)
             {
                 if (virtualNeckTracker == null)
                 {
@@ -372,9 +355,10 @@ namespace UTXR.BodyTracking
             return activeHeadTracker;
         }
 
-        private void InstantCalibrate()
+        private bool InstantCalibrate()
         {
-            if (ik == null || head_tracker == null) return;
+            if (ik == null || !ik.solver.initiated || head_tracker == null || calibrationSettings == null)
+                return false;
             
             Transform activeHeadTracker = GetActiveHeadTracker();
             
@@ -393,6 +377,7 @@ namespace UTXR.BodyTracking
             {
                 Debug.LogError("[EffortlessIK] VRIK Instant Calibration failed.");
             }
+            return data != null && data.scale > 0f && float.IsFinite(data.scale);
         }
     }
 }

@@ -1,4 +1,5 @@
 using UTXR.Core;
+using UTXR.Prefs;
 using Logger = UTXR.Core.Logger;
 using UTXR.UI.Localization;
 using System;
@@ -45,8 +46,6 @@ namespace UTXR.Audio
             InitializeChannel();
         }
 
-        private const string PREF_LANGUAGE = UILanguageManager.PREF_KEY_LANGUAGE;
-
         private void OnEnable()
         {
             if (UILanguageManager.Instance != null)
@@ -79,8 +78,7 @@ namespace UTXR.Audio
 
         public void SyncLanguageFromPref()
         {
-            int langInt = PlayerPrefs.GetInt(PREF_LANGUAGE, (int)LanguageType.en_Au);
-            LanguageType prefLanguage = (LanguageType)langInt;
+            LanguageType prefLanguage = PlayerPrefsManager.Get(UILanguageManager.LanguagePref);
             
             if (currentLanguage != prefLanguage)
             {
@@ -145,13 +143,10 @@ namespace UTXR.Audio
             currentLanguage = newLanguage;
             Logger.LogApp($"{TAG} Language changed to: {newLanguage}");
             
-            PlayerPrefs.SetInt(PREF_LANGUAGE, (int)newLanguage);
-            PlayerPrefs.Save();
-            
             if (UILanguageManager.Instance != null)
-            {
                 UILanguageManager.Instance.SetLanguage(newLanguage);
-            }
+            else
+                PlayerPrefsManager.Set(UILanguageManager.LanguagePref, newLanguage);
         }
 
         /// <summary>

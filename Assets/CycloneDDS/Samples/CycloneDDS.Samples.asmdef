@@ -1,13 +1,8 @@
 {
     "name": "CycloneDDS.Samples",
-    "rootNamespace": "CycloneDDS",
+    "rootNamespace": "CycloneDDS.Samples",
     "references": [
-        "CycloneDDS.Runtime",
-        "Unity.InputSystem",
-        "Unity.TextMeshPro",
-        "UnityEngine.UI",
-        "UTXR.Prefs",
-        "UTXR.Network"
+        "CycloneDDS.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

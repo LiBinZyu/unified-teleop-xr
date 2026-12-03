@@ -1,11 +1,21 @@
-﻿using UTXR.Core;
+﻿using UTXR.Prefs;
+using UTXR.Core;
 using Logger = UTXR.Core.Logger;
 #if META_XR
 using UnityEngine;
 using System.Collections.Generic;
+#endif
 
 namespace UTXR.BodyTracking
 {
+    [PrefsCatalog]
+    internal static class BodyTrackingPrefs
+    {
+        internal static readonly PrefKey<float> UserHeight =
+            PlayerPrefsManager.Define("Apex_UserHeight", "Body Tracking", 1.65f);
+    }
+
+#if META_XR
     /// <summary>
     /// Spawns node and skeleton prefabs to track and visualize OVRBody bone poses in real-time.
     /// Provides zero-GC frame updates and Start/Stop tracking methods for Button.onClick.
@@ -91,8 +101,7 @@ namespace UTXR.BodyTracking
             if (_ovrBody != null) _ovrBody.enabled = true;
             if (_ovrSkeleton != null) _ovrSkeleton.enabled = true;
 
-            // Apply Height Override from PlayerPrefs (Key matches PlayerPrefsConfigSO)
-            float heightOverride = PlayerPrefs.GetFloat("Apex_UserHeight", 1.65f);
+            float heightOverride = PlayerPrefsManager.Get(BodyTrackingPrefs.UserHeight);
             OVRBody.SuggestBodyTrackingCalibrationOverride(heightOverride);
 
             _isTrackingActive = true;
@@ -304,5 +313,5 @@ namespace UTXR.BodyTracking
             }
         }
     }
-}
 #endif
+}

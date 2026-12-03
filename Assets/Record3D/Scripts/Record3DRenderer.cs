@@ -28,13 +28,16 @@ namespace Record3D
         float RoomScanDepthThreshold { get; set; }
         Color FresnelLightColor { get; set; }
         Color FresnelDarkColor { get; set; }
+        Record3DStereoWindowSettings StereoWindow { get; set; }
+        int ImageRotation { get; set; }
 
         int LastVertexCount { get; }
         void Render(IRecord3DGpuProcessor processor, Transform anchorTransform);
+        void ResetStereoWindow();
     }
 
     /// <summary>
-    /// Decoupled orchestrator for rendering PointCloud, Solid Mesh, and RoomScan.
+    /// Orchestrates PointCloud, Solid Mesh, RoomScan, and Stereo Window rendering.
     /// Each mode uses its own dedicated shader, material, and draw invocation.
     /// </summary>
     public class Record3DRenderer : IRecord3DRenderer
@@ -68,11 +71,21 @@ namespace Record3D
         private Material _pointCloudMaterial;
         private Material _meshMaterial;
         private Material _roomScanMaterial;
+        private Record3DStereoWindow _stereoWindow;
+
+        public Record3DStereoWindowSettings StereoWindow { get; set; } = Record3DStereoWindowSettings.Default;
+        public int ImageRotation { get; set; }
 
         public RenderingMode Mode
         {
             get => _mode;
-            set => _mode = value;
+            set
+            {
+                if (_mode == value) return;
+                _mode = value;
+                _lastVertexCount = 0;
+                ResetStereoWindow();
+            }
         }
 
         public float Scale
@@ -227,6 +240,11 @@ namespace Record3D
         {
             if (processor == null || processor.ProcessedFrameCount == 0)
                 return;
+            if (_mode != RenderingMode.StereoWindow && processor.CurrentDepthStride != 1)
+            {
+                _lastVertexCount = 0;
+                return;
+            }
 
             int w = processor.CurrentRgbWidth;
             int h = processor.CurrentRgbHeight;
@@ -234,6 +252,8 @@ namespace Record3D
                 return;
 
             Matrix4x4 localToWorld = (anchorTransform != null) ? anchorTransform.localToWorldMatrix : Matrix4x4.identity;
+            Quaternion imageRotation = GetImageRotation(ImageRotation);
+            localToWorld *= Matrix4x4.Rotate(imageRotation);
             float maxW = processor.RgbRingArray != null ? processor.RgbRingArray.width : 1440f;
             float maxH = processor.RgbRingArray != null ? processor.RgbRingArray.height : 960f;
 
@@ -248,8 +268,15 @@ namespace Record3D
                 case RenderingMode.RoomScan:
                     RenderRoomScan(processor, localToWorld, w, h, maxW, maxH);
                     break;
+                case RenderingMode.StereoWindow:
+                    _stereoWindow ??= new Record3DStereoWindow();
+                    _lastVertexCount = _stereoWindow.Render(processor, StereoWindow, anchorTransform, ImageRotation, _scale);
+                    break;
             }
         }
+
+        internal static Quaternion GetImageRotation(int quarterTurns) =>
+            Quaternion.AngleAxis(-90f * Mathf.Clamp(quarterTurns, 0, 3), Vector3.forward);
 
         // =========================================================================
         // Mode 1: Point Cloud (Dedicated Pipeline)
@@ -374,8 +401,17 @@ namespace Record3D
             Graphics.RenderPrimitives(renderParams, MeshTopology.Triangles, vertexCount, instanceCount);
         }
 
+        public void ResetStereoWindow()
+        {
+            if (_mode == RenderingMode.StereoWindow) _lastVertexCount = 0;
+            _stereoWindow?.Dispose();
+            _stereoWindow = null;
+        }
+
         public void Dispose()
         {
+            ResetStereoWindow();
+
             if (_pointCloudMaterial != null)
             {
                 UnityEngine.Object.DestroyImmediate(_pointCloudMaterial);

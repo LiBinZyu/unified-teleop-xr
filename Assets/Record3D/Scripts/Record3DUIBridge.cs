@@ -1,4 +1,4 @@
-using System;
+using Network.InterfaceInfo;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -6,22 +6,8 @@ using UTXR.Prefs;
 
 namespace Record3D
 {
-    /// <summary>
-    /// Feature Bridge for Record3D:
-    /// Encapsulates Record3D settings and UI controls, binding them directly to PlayerPrefs with zero coupling.
-    /// </summary>
     public class Record3DUIBridge : MonoBehaviour
     {
-        private const string PREF_KEY_ENABLED = "Record3D_Enabled";
-        private const string PREF_KEY_TARGET_IP = "Record3D_TargetIp";
-        private const string PREF_KEY_INTERFACE_ID = "Record3D_InterfaceId";
-        private const string PREF_KEY_INGEST_FPS = "Record3D_IngestFps";
-        private const string PREF_KEY_MESH_LOD = "Record3D_MeshLod";
-        private const string PREF_KEY_POINT_STEP = "Record3D_PointStep";
-        private const string PREF_KEY_POINT_SIZE = "Record3D_PointSize";
-        private const string PREF_KEY_DITHER_RANGE = "Record3D_DitherRange";
-        private const string PREF_KEY_RENDER_MODE = "Record3D_RenderMode";
-
         [Header("Target Manager (Optional, defaults to Instance)")]
         [SerializeField] private Record3DManager _manager;
 
@@ -41,170 +27,178 @@ namespace Record3D
         [SerializeField] private Slider _pointSizeSlider;
         [SerializeField] private Slider _ditherRangeSlider;
 
+        [Header("Slider Value Labels")]
+        [SerializeField] private TMP_Text _ingestFpsText;
+        [SerializeField] private TMP_Text _meshLodText;
+        [SerializeField] private TMP_Text _pointStepText;
+        [SerializeField] private TMP_Text _pointSizeText;
+        [SerializeField] private TMP_Text _ditherRangeText;
+
         [Header("Dropdown")]
         [SerializeField] private TMP_Dropdown _renderingModeDropdown;
+
+        [Header("Live Video Controls")]
+        [SerializeField] private Slider _stereoFlowSlider;
+        [SerializeField] private TMP_Text _stereoFlowText;
+        [SerializeField] private Toggle _stereoVideoToggle;
+        [SerializeField] private Slider _windowDistanceSlider;
+        [SerializeField] private TMP_Text _windowDistanceText;
+        [SerializeField] private Slider _imageRotationSlider;
+        [SerializeField] private TMP_Text _imageRotationText;
 
         [Header("Buttons")]
         [SerializeField] private Button _startPipelineButton;
         [SerializeField] private Button _stopPipelineButton;
         [SerializeField] private Button _resetPoseButton;
 
-        private Record3DManager TargetManager => _manager != null ? _manager : Record3DManager.Instance;
-
-        private static void BindSlider(Slider slider, string key, int min, int max, int defaultValue, Action<int> apply)
-        {
-            int saved = PlayerPrefsManager.GetInt(key, defaultValue);
-            int initial = Mathf.Clamp(saved, min, max);
-            if (initial != saved && PlayerPrefs.HasKey(key))
-                PlayerPrefsManager.SetInt(key, initial);
-
-            apply(initial);
-            if (slider == null) return;
-
-            InitializeSlider(slider, min, max, initial, true);
-            slider.onValueChanged.AddListener(value =>
-            {
-                int selected = Mathf.RoundToInt(value);
-                PlayerPrefsManager.SetInt(key, selected);
-                apply(selected);
-            });
-        }
-
-        private static void BindSlider(Slider slider, string key, float min, float max, float defaultValue, Action<float> apply)
-        {
-            float saved = PlayerPrefsManager.GetFloat(key, defaultValue);
-            float initial = Mathf.Clamp(float.IsNaN(saved) ? defaultValue : saved, min, max);
-            if (initial != saved && PlayerPrefs.HasKey(key))
-                PlayerPrefsManager.SetFloat(key, initial);
-
-            apply(initial);
-            if (slider == null) return;
-
-            InitializeSlider(slider, min, max, initial, false);
-            slider.onValueChanged.AddListener(value =>
-            {
-                PlayerPrefsManager.SetFloat(key, value);
-                apply(value);
-            });
-        }
-
-        private static void InitializeSlider(Slider slider, float min, float max, float initial, bool wholeNumbers)
-        {
-            slider.wholeNumbers = wholeNumbers;
-            slider.maxValue = max;
-            slider.minValue = min;
-            // Update existing value labels before the persistence listener is attached.
-            slider.value = initial;
-        }
+        private readonly PrefBindings _bindings = new();
+        private Record3DManager _target;
+        private bool _started;
 
         private void Start()
         {
-            var mgr = TargetManager;
+            _started = true;
+            BindControls();
+        }
 
-            // 1. Network Target IP and Interface Binding
-            string defaultIp = mgr != null ? mgr.DeviceIp : "192.168.0.194";
-            string currentTargetIp = PlayerPrefsManager.GetString(PREF_KEY_TARGET_IP, defaultIp);
-            string currentInterfaceId = Network.InterfaceInfo.NetworkInterfacePrefBridge.ResolvePreferredInterfaceId(
-                PREF_KEY_INTERFACE_ID, currentTargetIp, mgr != null ? mgr.InterfaceId : "");
+        private void OnEnable()
+        {
+            if (_started) BindControls();
+        }
 
-            void RefreshInterfaceDropdown()
+        private void OnDisable()
+        {
+            _bindings.Clear();
+            if (_stereoVideoToggle != null && _target != null)
             {
-                if (_interfaceDropdown == null) return;
-                Network.InterfaceInfo.NetworkInterfacePrefBridge.BindDropdown(
-                    _interfaceDropdown, PREF_KEY_INTERFACE_ID, currentInterfaceId, (selectedIface, localIp) =>
-                    {
-                        currentInterfaceId = selectedIface.Id;
-                        TargetManager?.SetTargetNetwork(currentTargetIp, currentInterfaceId);
-                    });
+                _stereoVideoToggle.onValueChanged.RemoveListener(_target.SetStereoVideoEnabled);
+                _target.OnStereoVideoChanged -= SyncStereoToggle;
+            }
+            NetworkInterfacePrefBridge.UnbindDropdown(_interfaceDropdown);
+            if (_startPipelineButton != null) _startPipelineButton.onClick.RemoveListener(StartPipeline);
+            if (_stopPipelineButton != null) _stopPipelineButton.onClick.RemoveListener(StopPipeline);
+            if (_resetPoseButton != null) _resetPoseButton.onClick.RemoveListener(ResetPose);
+        }
+
+        private void BindControls()
+        {
+            _target = _manager != null ? _manager : Record3DManager.Instance;
+            if (_target == null)
+            {
+                Debug.LogError("Record3D UI requires an active Record3DManager.", this);
+                return;
             }
 
-            if (_targetIpInputField != null)
-            {
-                PlayerPrefsManager.Bind(_targetIpInputField, PREF_KEY_TARGET_IP, currentTargetIp, newIp =>
-                {
-                    if (string.IsNullOrWhiteSpace(newIp)) return;
-                    currentTargetIp = newIp.Trim();
-                    PlayerPrefsManager.SetString(PREF_KEY_TARGET_IP, currentTargetIp);
+            _bindings.Add(PrefsUI.Bind(_targetIpInputField, Record3DPrefs.TargetIp, _target.DeviceIp, ApplyTargetIp,
+                value => value.Length != 0));
+            _bindings.Add(PrefsUI.Bind(_record3dToggle, Record3DPrefs.Enabled,
+                PlayerPrefsManager.Get(Record3DPrefs.Enabled), ApplyPipelineEnabled));
+            _bindings.Add(PrefsUI.Bind(_ingestFpsSlider, Record3DPrefs.IngestFps, _target.IngestFps, value => _target.IngestFps = value));
+            _bindings.Add(PrefsUI.Bind(_meshLodSlider, Record3DPrefs.MeshLod, _target.MeshLod, value => _target.MeshLod = value));
+            _bindings.Add(PrefsUI.Bind(_pointStepSlider, Record3DPrefs.PointStep, _target.PointStep, value => _target.PointStep = value));
+            _bindings.Add(PrefsUI.Bind(_pointSizeSlider, Record3DPrefs.PointSize, _target.PointSize, value => _target.PointSize = value));
+            _bindings.Add(PrefsUI.Bind(_ditherRangeSlider, Record3DPrefs.DitherRange, _target.DitherRange, value => _target.DitherRange = value));
+            _bindings.Add(PrefsUI.Bind(_renderingModeDropdown, Record3DPrefs.Mode, _target.RenderingMode, _target.SwitchRenderingMode));
 
-                    // Auto-calculate matching interface by subnet
-                    if (Network.InterfaceInfo.NetworkInfoService.FindInterfaceBySubnet(currentTargetIp, out var matchedIface, out _))
-                    {
-                        currentInterfaceId = matchedIface.Id;
-                        PlayerPrefsManager.SetString(PREF_KEY_INTERFACE_ID, currentInterfaceId);
-                    }
+            _bindings.Add(PrefsUI.Bind(_ingestFpsText, Record3DPrefs.IngestFps, _target.IngestFps, "{0}"));
+            _bindings.Add(PrefsUI.Bind(_meshLodText, Record3DPrefs.MeshLod, _target.MeshLod, "{0}"));
+            _bindings.Add(PrefsUI.Bind(_pointStepText, Record3DPrefs.PointStep, _target.PointStep, "{0}"));
+            _bindings.Add(PrefsUI.Bind(_pointSizeText, Record3DPrefs.PointSize, _target.PointSize, "{0:0.0}"));
+            _bindings.Add(PrefsUI.Bind(_ditherRangeText, Record3DPrefs.DitherRange, _target.DitherRange, "{0:0.0000}"));
 
-                    RefreshInterfaceDropdown();
-                    TargetManager?.SetTargetNetwork(currentTargetIp, currentInterfaceId);
-                });
-            }
-
+            BindVideoControls();
             RefreshInterfaceDropdown();
-            TargetManager?.SetTargetNetwork(currentTargetIp, currentInterfaceId);
+            if (_startPipelineButton != null) _startPipelineButton.onClick.AddListener(StartPipeline);
+            if (_stopPipelineButton != null) _stopPipelineButton.onClick.AddListener(StopPipeline);
+            if (_resetPoseButton != null) _resetPoseButton.onClick.AddListener(ResetPose);
+        }
 
-            // 2. Overall Pipeline Switch
-            PlayerPrefsManager.Bind(_record3dToggle, PREF_KEY_ENABLED, true, enabled =>
+        private void BindVideoControls()
+        {
+            if (_stereoFlowSlider != null)
             {
-                if (TargetManager != null)
-                {
-                    if (enabled) TargetManager.StartPipeline();
-                    else TargetManager.StopPipeline();
-                }
-            });
-
-            BindSlider(_ingestFpsSlider, PREF_KEY_INGEST_FPS, 1, 60, mgr != null ? mgr.IngestFps : 30, fps =>
-            {
-                if (TargetManager != null) TargetManager.IngestFps = fps;
-            });
-
-            BindSlider(_meshLodSlider, PREF_KEY_MESH_LOD, 1, 8, mgr != null ? mgr.MeshLod : 2, lod =>
-            {
-                if (TargetManager != null) TargetManager.MeshLod = lod;
-            });
-
-            BindSlider(_pointStepSlider, PREF_KEY_POINT_STEP, 1, 8, mgr != null ? mgr.PointStep : 2, step =>
-            {
-                if (TargetManager != null) TargetManager.PointStep = step;
-            });
-
-            BindSlider(_pointSizeSlider, PREF_KEY_POINT_SIZE, 0.5f, 15.0f, mgr != null ? mgr.PointSize : 3.0f, size =>
-            {
-                if (TargetManager != null) TargetManager.PointSize = size;
-            });
-
-            BindSlider(_ditherRangeSlider, PREF_KEY_DITHER_RANGE, 0.005f, 0.30f, mgr != null ? mgr.DitherRange : 0.15f, dither =>
-            {
-                if (TargetManager != null) TargetManager.DitherRange = dither;
-            });
-
-            // 7. Rendering Mode Dropdown
-            PlayerPrefsManager.Bind(_renderingModeDropdown, PREF_KEY_RENDER_MODE, mgr != null ? mgr.RenderingMode : RenderingMode.Mesh, mode =>
-            {
-                TargetManager?.SwitchRenderingMode(mode);
-            });
-
-            // Buttons
-            if (_startPipelineButton != null)
-            {
-                _startPipelineButton.onClick.AddListener(() =>
-                {
-                    PlayerPrefsManager.SetBool(PREF_KEY_ENABLED, true);
-                    TargetManager?.StartPipeline();
-                });
+                SetStereoFlow((int)_target.StereoFlow);
+                _bindings.Add(PrefsUI.Bind(_stereoFlowSlider, (int)_target.StereoFlow, SetStereoFlow));
             }
-
-            if (_stopPipelineButton != null)
+            if (_stereoVideoToggle != null)
             {
-                _stopPipelineButton.onClick.AddListener(() =>
+                SyncStereoToggle(_target.StereoVideoEnabled);
+                _stereoVideoToggle.onValueChanged.AddListener(_target.SetStereoVideoEnabled);
+                _target.OnStereoVideoChanged += SyncStereoToggle;
+            }
+            if (_windowDistanceSlider != null)
+            {
+                SetWindowDistance(_target.StereoDistanceMeters);
+                _bindings.Add(PrefsUI.Bind(_windowDistanceSlider, _target.StereoDistanceMeters, SetWindowDistance));
+            }
+            if (_imageRotationSlider != null)
+            {
+                SetImageRotation(_target.ImageRotation);
+                _bindings.Add(PrefsUI.Bind(_imageRotationSlider, Record3DPrefs.ImageRotation, _target.ImageRotation, SetImageRotation));
+            }
+        }
+
+        private void SetStereoFlow(int index)
+        {
+            _target.StereoFlow = (Record3DStereoFlow)index;
+            if (_stereoFlowText != null)
+                _stereoFlowText.text = _target.StereoFlow switch
                 {
-                    PlayerPrefsManager.SetBool(PREF_KEY_ENABLED, false);
-                    TargetManager?.StopPipeline();
-                });
-            }
+                    Record3DStereoFlow.RowFlowV2 => "High",
+                    Record3DStereoFlow.RowFlowV3Sym => "Best",
+                    _ => "Fast"
+                };
+        }
 
-            if (_resetPoseButton != null)
+        private void SyncStereoToggle(bool enabled) => _stereoVideoToggle.isOn = enabled;
+
+        private void SetWindowDistance(float distance)
+        {
+            _target.StereoDistanceMeters = distance;
+            if (_windowDistanceText != null) _windowDistanceText.SetText("{0:0.00} m", _target.StereoDistanceMeters);
+        }
+
+        private void SetImageRotation(int quarterTurns)
+        {
+            _target.ImageRotation = quarterTurns;
+            if (_imageRotationText != null) _imageRotationText.SetText("{0:0}°", _target.ImageRotation * 90);
+        }
+
+        private void RefreshInterfaceDropdown()
+        {
+            if (_interfaceDropdown == null) return;
+            NetworkInterfacePrefBridge.BindDropdown(_interfaceDropdown, Record3DPrefs.InterfaceId,
+                _target.InterfaceId, (info, _) => _target.InterfaceId = info.Id, _target.DeviceIp);
+        }
+
+        private void ApplyTargetIp(string ip)
+        {
+            string interfaceId = _target.InterfaceId;
+            if (NetworkInfoService.FindInterfaceBySubnet(ip, out var matched, out _))
             {
-                _resetPoseButton.onClick.AddListener(() => TargetManager?.ResetPose());
+                interfaceId = matched.Id;
+                PlayerPrefsManager.Set(Record3DPrefs.InterfaceId, interfaceId);
             }
+            _target.SetTargetNetwork(ip, interfaceId);
+            RefreshInterfaceDropdown();
+        }
+
+        private void ApplyPipelineEnabled(bool value)
+        {
+            if (value == _target.IsPipelineRunning) return;
+            if (value) _target.StartPipeline();
+            else _target.StopPipeline();
+        }
+
+        private void StartPipeline() => SetPipelineEnabled(true);
+        private void StopPipeline() => SetPipelineEnabled(false);
+        private void ResetPose() => _target.ResetPose();
+
+        private void SetPipelineEnabled(bool value)
+        {
+            PlayerPrefsManager.Set(Record3DPrefs.Enabled, value);
+            if (_record3dToggle != null) _record3dToggle.SetIsOnWithoutNotify(value);
+            ApplyPipelineEnabled(value);
         }
     }
 }

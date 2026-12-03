@@ -29,10 +29,6 @@ MonoBehaviour:
     platformTarget: 0
     enableOnPico: 0
     enableOnMeta: 0
-  - featureKeyword: oculusquestfeature
-    platformTarget: 1
-    enableOnPico: 0
-    enableOnMeta: 0
   - featureKeyword: oculustouchcontrollerprofile
     platformTarget: 3
     enableOnPico: 0

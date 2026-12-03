@@ -74,6 +74,8 @@ namespace Record3D.Editor
             if (GUILayout.Button("Solid Mesh", GUILayout.Height(28))) manager.SwitchRenderingMode(RenderingMode.Mesh);
             GUI.color = (manager.RenderingMode == RenderingMode.RoomScan) ? Color.cyan : Color.white;
             if (GUILayout.Button("RoomScan", GUILayout.Height(28))) manager.SwitchRenderingMode(RenderingMode.RoomScan);
+            GUI.color = (manager.RenderingMode == RenderingMode.StereoWindow) ? Color.cyan : Color.white;
+            if (GUILayout.Button("Stereo Window", GUILayout.Height(28))) manager.SwitchRenderingMode(RenderingMode.StereoWindow);
             GUI.color = Color.white;
             GUILayout.EndHorizontal();
 
@@ -135,6 +137,16 @@ namespace Record3D.Editor
                 manager.RoomScanAnchors = EditorGUILayout.IntSlider("Anchors (Sliding Window)", manager.RoomScanAnchors, 1, 16);
                 manager.RoomScanMeshLod = EditorGUILayout.IntSlider("RoomScan LOD", manager.RoomScanMeshLod, 1, 6);
             }
+            else if (manager.RenderingMode == RenderingMode.StereoWindow)
+            {
+                var settings = manager.StereoWindow;
+                settings.flow = (Record3DStereoFlow)EditorGUILayout.EnumPopup("Flow", settings.flow);
+                manager.DepthFilterEnabled = EditorGUILayout.Toggle("Depth Filter", manager.DepthFilterEnabled);
+                settings.viewer = (Camera)EditorGUILayout.ObjectField("Viewer Camera", settings.viewer, typeof(Camera), true);
+                settings.distanceMeters = EditorGUILayout.Slider("Viewing Distance (m)", settings.distanceMeters,
+                    Record3DStereoWindowSettings.MinimumDistanceMeters, Record3DStereoWindowSettings.MaximumDistanceMeters);
+                manager.StereoWindow = settings;
+            }
 
             EditorGUILayout.Space(4);
             manager.enablegui = EditorGUILayout.ToggleLeft("Show In-Game Overlay (enablegui)", manager.enablegui);
@@ -147,7 +159,7 @@ namespace Record3D.Editor
         {
             if (manager == null || !manager.enablegui || !Application.isPlaying) return;
 
-            const int width = 280;
+            const int width = 350;
             const int height = 155;
             GUI.Box(new Rect(15, 15, width, height), "Record3D Controls");
             GUILayout.BeginArea(new Rect(22, 38, width - 14, height - 28));
@@ -162,6 +174,8 @@ namespace Record3D.Editor
             if (GUILayout.Button("Mesh")) manager.SwitchRenderingMode(RenderingMode.Mesh);
             GUI.color = (manager.RenderingMode == RenderingMode.RoomScan) ? Color.cyan : Color.white;
             if (GUILayout.Button("RoomScan")) manager.SwitchRenderingMode(RenderingMode.RoomScan);
+            GUI.color = (manager.RenderingMode == RenderingMode.StereoWindow) ? Color.cyan : Color.white;
+            if (GUILayout.Button("Stereo")) manager.SwitchRenderingMode(RenderingMode.StereoWindow);
             GUI.color = Color.white;
             GUILayout.EndHorizontal();
 

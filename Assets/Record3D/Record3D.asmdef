@@ -3,6 +3,7 @@
     "rootNamespace": "Record3D",
     "references": [
         "Unity.WebRTC",
+        "Unity.InferenceEngine",
         "Unity.InputSystem",
         "Unity.TextMeshPro",
         "UnityEngine.UI",

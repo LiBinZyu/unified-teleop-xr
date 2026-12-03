@@ -1,4 +1,4 @@
-import { Color, Matrix4, MeshBasicMaterial, NearestFilter, ShaderMaterial, SRGBColorSpace, TextureLoader, Vector3, Vector4 } from "three";
+import { Color, Matrix4, NearestFilter, NoBlending, ShaderMaterial, SRGBColorSpace, TextureLoader, Vector3, Vector4 } from "three";
 import materialSource from "./assets/reference/Unity_Hand_Medium.mat";
 import fingerMaskSource from "./assets/reference/CombinedFingerIndexHighlight.png";
 
@@ -30,11 +30,13 @@ const vertexShader = /* glsl */ `
   #include <common>
   #include <skinning_pars_vertex>
 
-  uniform mat4 worldToWrist;
-  varying vec2 handUv;
-  varying vec3 wristPositionMeters;
-  varying vec3 handViewNormal;
-  varying vec3 handViewPosition;
+  varying vec2 surfaceUv;
+  varying vec3 surfaceViewNormal;
+  varying vec3 surfaceViewPosition;
+  #ifdef HAND_SURFACE
+    uniform mat4 worldToWrist;
+    varying vec3 wristPositionMeters;
+  #endif
 
   void main() {
     #include <beginnormal_vertex>
@@ -45,11 +47,13 @@ const vertexShader = /* glsl */ `
     #include <skinning_vertex>
     #include <project_vertex>
 
-    handUv = uv;
-    handViewNormal = transformedNormal;
-    handViewPosition = mvPosition.xyz;
-    // FBX bone space is in centimeters. A wrist-relative fade follows the tracked hand.
-    wristPositionMeters = (worldToWrist * modelMatrix * vec4(transformed, 1.0)).xyz * 0.01;
+    surfaceUv = uv;
+    surfaceViewNormal = transformedNormal;
+    surfaceViewPosition = mvPosition.xyz;
+    #ifdef HAND_SURFACE
+      // Hand FBX bone space is in centimeters.
+      wristPositionMeters = (worldToWrist * modelMatrix * vec4(transformed, 1.0)).xyz * 0.01;
+    #endif
   }
 `;
 
@@ -57,19 +61,24 @@ const fragmentShader = /* glsl */ `
   uniform vec4 mainColor;
   uniform vec4 edgeColor;
   uniform float edgePower;
+  uniform float noiseScale;
+  uniform float noiseStrength;
+  varying vec2 surfaceUv;
+  varying vec3 surfaceViewNormal;
+  varying vec3 surfaceViewPosition;
+
+  #ifdef HAND_SURFACE
   uniform vec3 fadeCenter;
   uniform vec3 fadeScale;
   uniform float fadeStart;
   uniform float fadeSize;
-  uniform float noiseScale;
-  uniform float noiseStrength;
   uniform sampler2D fingerMask;
   uniform vec4 fingerColors[5];
 
-  varying vec2 handUv;
   varying vec3 wristPositionMeters;
-  varying vec3 handViewNormal;
-  varying vec3 handViewPosition;
+  #else
+  uniform sampler2D fadeMask;
+  #endif
 
   // Deterministic 2D hash used by the Shader Graph Simple Noise node.
   float noiseHash(vec2 cell) {
@@ -89,73 +98,109 @@ const fragmentShader = /* glsl */ `
     float top = mix(noiseHash(cell + vec2(0.0, 1.0)), noiseHash(cell + vec2(1.0, 1.0)), f.x);
     return mix(bottom, top, f.y);
   }
-
-  void main() {
-    // EdgeHighlight, shared by RimLight and Unity_Hand_Noise.
-    float facing = clamp(dot(normalize(handViewNormal), normalize(-handViewPosition)), 0.0, 1.0);
-    vec4 rim = mix(mainColor, edgeColor, pow(1.0 - facing, edgePower));
-
-    // FadeFromCenterWithNoise uses a reversed smoothstep in Shader Graph.
-    vec2 noiseUv = handUv * noiseScale;
+  float fadeWithNoise(float progress, float noiseAmount) {
+    vec2 noiseUv = surfaceUv * noiseScale;
     float noise = 0.125 * valueNoise(noiseUv)
       + 0.25 * valueNoise(noiseUv * 0.5)
       + 0.5 * valueNoise(noiseUv * 0.25);
+    return 1.0 - smoothstep(0.0, 1.0, progress + (2.0 * noise - 1.0) * noiseAmount);
+  }
+
+  void main() {
+    // EdgeHighlight, shared by RimLight and Unity_Hand_Noise.
+    float facing = clamp(dot(normalize(surfaceViewNormal), normalize(-surfaceViewPosition)), 0.0, 1.0);
+    vec4 rim = mix(mainColor, edgeColor, pow(1.0 - facing, edgePower));
+
+    #ifdef HAND_SURFACE
+    // FadeFromCenterWithNoise uses a reversed smoothstep in Shader Graph.
     float distanceToCenter = distance(wristPositionMeters / fadeScale, fadeCenter);
-    float fade = 1.0 - smoothstep(0.0, 1.0,
-      (distanceToCenter - fadeStart) / fadeSize + (2.0 * noise - 1.0) * noiseStrength);
+    float fade = fadeWithNoise((distanceToCenter - fadeStart) / fadeSize, noiseStrength);
 
     // AllFingerHighlights packs one membership bit per finger in R and the strength in G.
-    vec2 packedMask = texture2D(fingerMask, handUv).rg;
+    vec2 packedMask = texture2D(fingerMask, surfaceUv).rg;
     int fingers = int(round(packedMask.r * 255.0));
     vec4 highlight = vec4(0.0);
     for (int i = 0; i < 5; i++) {
       if ((fingers & (1 << i)) != 0) highlight += packedMask.g * fingerColors[i];
     }
 
-    gl_FragColor = vec4(mix(rim.rgb, highlight.rgb, highlight.a), max(rim.a * fade, highlight.a));
+    vec4 surface = vec4(mix(rim.rgb, highlight.rgb, highlight.a), max(rim.a * fade, highlight.a));
+    #else
+    float coverage = texture2D(fadeMask, surfaceUv).g;
+    float fade = coverage;
+    if (coverage > 0.0 && coverage < 1.0) {
+      // Keep the black and white endpoints stable as noise comes in across the gradient.
+      float noiseAmount = noiseStrength * 4.0 * coverage * (1.0 - coverage);
+      fade = fadeWithNoise(1.0 - coverage, noiseAmount);
+    }
+    vec4 surface = vec4(rim.rgb, rim.a * fade);
+    #endif
+    // Both passes discard invisible pixels so they cannot hide another surface.
+    if (surface.a < 1.0 / 255.0) discard;
+    gl_FragColor = surface;
     #include <colorspace_fragment>
   }
 `;
 
-export function applyHandShader(object, wrist, fingerMask) {
-  const surface = new ShaderMaterial({
-    name: "Unity Hand Medium",
+function rimSurface(name, uniforms, defines = {}) {
+  const parameters = {
+    defines,
     uniforms: {
-      worldToWrist: { value: new Matrix4() },
       mainColor: { value: color("_MainColor") },
       edgeColor: { value: color("_EdgeColor") },
       edgePower: { value: Number(property("_EdgeHighlightPower")) },
-      fadeCenter: { value: new Vector3(...channels("_FadeCenter").slice(0, 3)) },
-      fadeScale: { value: new Vector3(...channels("_FadeScale").slice(0, 3)) },
-      fadeStart: { value: Number(property("_FadeStart")) },
-      fadeSize: { value: Number(property("_FadeSize")) },
       noiseScale: { value: Number(property("_NoiseScale")) },
       noiseStrength: { value: Number(property("_NoiseStrength")) },
-      fingerMask: { value: fingerMask },
-      fingerColors: { value: ["_ThumbColor", "_FingerColor_1", "_FingerColor_2", "_FingerColor_3", "_FingerColor_4"].map(color) },
+      ...uniforms,
     },
     vertexShader,
     fragmentShader,
     transparent: true,
-    depthWrite: false,
     toneMapped: false,
-  });
+  };
+  return {
+    color: new ShaderMaterial({ ...parameters, name, depthWrite: false }),
+    depth: new ShaderMaterial({
+      ...parameters, name: name + " Depth", colorWrite: false, blending: NoBlending,
+    }),
+  };
+}
 
-  // DepthOnly.shader writes the skinned front surface before the transparent color pass.
-  const depth = new MeshBasicMaterial({ name: "Hand Depth Only", transparent: true, colorWrite: false });
+function applySkinnedSurface(mesh, { color, depth }, depthOrder) {
+  mesh.material = color;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = depthOrder + 1;
+
+  const depthMesh = mesh.clone(false);
+  depthMesh.material = depth;
+  depthMesh.renderOrder = depthOrder;
+  depthMesh.onBeforeRender = mesh.onBeforeRender;
+  mesh.parent.add(depthMesh);
+}
+
+export function applyHandShader(object, wrist, fingerMask) {
+  const surface = rimSurface("Unity Hand Medium", {
+    worldToWrist: { value: new Matrix4() },
+    fadeCenter: { value: new Vector3(...channels("_FadeCenter").slice(0, 3)) },
+    fadeScale: { value: new Vector3(...channels("_FadeScale").slice(0, 3)) },
+    fadeStart: { value: Number(property("_FadeStart")) },
+    fadeSize: { value: Number(property("_FadeSize")) },
+    fingerMask: { value: fingerMask },
+    fingerColors: { value: ["_ThumbColor", "_FingerColor_1", "_FingerColor_2", "_FingerColor_3", "_FingerColor_4"].map(color) },
+  }, { HAND_SURFACE: 1 });
+
   const skinnedMeshes = [];
   object.traverse((node) => {
     if (node.isSkinnedMesh) skinnedMeshes.push(node);
   });
   for (const mesh of skinnedMeshes) {
-    mesh.material = surface;
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 2;
-    mesh.onBeforeRender = () => surface.uniforms.worldToWrist.value.copy(wrist.matrixWorld).invert();
-
-    const depthMesh = mesh.clone(false);
-    depthMesh.material = depth;
-    depthMesh.renderOrder = 1;
-    mesh.parent.add(depthMesh);
+    mesh.onBeforeRender = () => surface.color.uniforms.worldToWrist.value.copy(wrist.matrixWorld).invert();
+    // The body color is already in the framebuffer when the hands are blended.
+    applySkinnedSurface(mesh, surface, 3);
   }
+}
+
+export function applyBodyShader(mesh, mask) {
+  const surface = rimSurface("SMPL Body", { fadeMask: { value: mask } });
+  applySkinnedSurface(mesh, surface, 1);
 }

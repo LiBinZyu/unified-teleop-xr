@@ -1,10 +1,11 @@
 import { createController } from "./controller.js";
 import { createMonitor } from "./monitor.js";
-import { controllerTracked, hasVisual, inputTopic, visuals } from "./protocol.js";
+import { setupNetworkPicker } from "./network.js";
+import { bodyTopic, controllerTracked, handTopics, hasVisual, inputTopic, joints, validJoint, visuals } from "./protocol.js";
 import { createScene } from "./scene.js";
 
 const get = (id) => document.getElementById(id);
-const scene = createScene(get("viewport"), get("scene-labels"), get("scene-empty"), get("fit-view"));
+const scene = createScene(get("viewport"), get("scene-labels"), get("scene-empty"), get("fit-view"), get("toggle-axes"));
 const controller = createController(get("device"), get("controller-render"), get("controller-mask"));
 const monitor = createMonitor(get);
 const rows = new Map();
@@ -12,8 +13,10 @@ const host = get("connection");
 const hostText = host.querySelector("span");
 
 let lastEvent;
+let generation;
 let latest = new Map();
 let fitted = false;
+let fittedBody = false;
 
 for (const visual of visuals) {
   const row = document.createElement("label");
@@ -44,26 +47,33 @@ function setStatus(state, text, detail = "") {
 
 function updateVisuals() {
   const enabled = new Map();
+  const body = latest.get(bodyTopic);
+  const bodyAvailable = hasVisual("body", body?.data);
   const tracking = {
     left: controllerTracked(latest.get("left/controller_tracking_state")?.data),
     right: controllerTracked(latest.get("right/controller_tracking_state")?.data),
   };
   for (const { topic, kind, side } of visuals) {
     const sample = latest.get(topic);
-    let available = hasVisual(kind, sample?.data);
+    let available = kind === "body"
+      ? bodyAvailable || handTopics.some((hand) => joints.some((_, index) => validJoint(latest.get(hand)?.data, index)))
+      : hasVisual(kind, sample?.data);
     if (side) available &&= tracking[side];
     if (kind === "input") available &&= tracking.left || tracking.right;
     const { row, toggle, enabled: preference } = rows.get(topic);
     toggle.disabled = !available;
     toggle.checked = available && preference;
-    const tooltip = `/xr/${topic}${available ? "" : " · No data"}`;
+    const source = kind === "body" ? "/xr/body/poses · Hand joint poses" : `/xr/${topic}`;
+    const tooltip = `${source}${available ? "" : " · No data"}`;
     if (row.title !== tooltip) row.title = tooltip;
     if (toggle.checked) enabled.set(topic, sample);
   }
-  const shown = scene.sync(enabled);
-  if (!fitted && shown) {
+  const shown = scene.sync(enabled, latest);
+  const showingBody = bodyAvailable && enabled.has(bodyTopic);
+  if ((!fitted && shown) || (showingBody && !fittedBody)) {
     scene.fit();
     fitted = true;
+    fittedBody ||= showingBody;
   }
   controller.update(latest.get(inputTopic)?.data, enabled.has(inputTopic), tracking);
 }
@@ -84,6 +94,8 @@ function connectDDS() {
   stream.onmessage = ({ data }) => {
     lastEvent = performance.now();
     const packet = JSON.parse(data);
+    if (packet.generation !== generation && latest.size) ingest({});
+    generation = packet.generation;
     ingest(packet.streams);
     if (packet.error) setStatus("error", "DDS error", packet.error);
     else if (latest.size) setStatus("live", `DDS ${packet.domain} · Live`);
@@ -103,4 +115,5 @@ function connectDDS() {
 }
 
 updateVisuals();
+setupNetworkPicker(get);
 connectDDS();

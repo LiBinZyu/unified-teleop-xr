@@ -68,3 +68,5 @@ Thumbs.db
 CycloneDDS/cdds_plugin/build/
 CycloneDDS/cdds_plugin/build_*/
 CycloneDDS/cdds_plugin/cmake-build-*/
+
+lerobot_utxr_sim/

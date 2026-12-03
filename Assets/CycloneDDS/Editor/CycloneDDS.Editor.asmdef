@@ -2,9 +2,7 @@
     "name": "CycloneDDS.Editor",
     "rootNamespace": "CycloneDDS.Editor",
     "references": [
-        "CycloneDDS.Runtime",
-        "CycloneDDS.Samples",
-        "Unity.InputSystem"
+        "CycloneDDS.Runtime"
     ],
     "includePlatforms": [
         "Editor"

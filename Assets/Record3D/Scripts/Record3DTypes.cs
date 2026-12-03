@@ -8,7 +8,8 @@ namespace Record3D
     {
         Points,   // Pure raw point cloud, zero processing, maximum mobile performance
         Mesh,     // Single-frame mesh with stylized edge/hole dithering
-        RoomScan  // RoomScan multi-frame mesh reconstruction (current texture projection + Fresnel clay)
+        RoomScan, // RoomScan multi-frame mesh reconstruction (current texture projection + Fresnel clay)
+        StereoWindow
     }
 
     /// <summary>Video codecs advertised by the Record3D sender. No automatic fallback.</summary>
@@ -105,6 +106,8 @@ namespace Record3D
         public Quaternion cameraRotation;
         public Vector4 unprojection; // (ifx, ify, itx, ity)
         public Matrix4x4 poseMatrix;
+        public bool hasMetricCalibration;
+        public bool hasDevicePose;
         public float minDepth;
         public float maxDepth;
         public float depthThreshold;
@@ -117,10 +120,13 @@ namespace Record3D
         void WaitForPendingSourceRead();
         RenderTexture RgbRingArray { get; }
         RenderTexture DepthRingArray { get; }
+        RenderTexture RawDepthFrame { get; }
         GraphicsBuffer FrameMetadataBuffer { get; }
         int CurrentRingIndex { get; }
         int CurrentRgbWidth { get; }
         int CurrentRgbHeight { get; }
+        int CurrentDepthStride { get; }
+        Vector2 CurrentDepthRange { get; }
         Vector4 CurrentUnprojection { get; }
         Matrix4x4 CurrentPoseMatrix { get; }
         uint ProcessedFrameCount { get; }
@@ -128,6 +134,8 @@ namespace Record3D
         int CommittedKeyframeCount { get; }
         int Anchors { get; set; }
         bool FlipY { get; set; }
+        float RgbSharpen { get; set; }
+        bool EnableTemporalFusion { get; set; }
         RenderingMode Mode { get; set; }
         GraphicsBuffer MeshVertexBuffer { get; }
         int MeshVertexCount { get; }

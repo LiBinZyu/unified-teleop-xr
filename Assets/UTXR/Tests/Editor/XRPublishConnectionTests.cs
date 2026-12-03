@@ -52,6 +52,8 @@ namespace UTXR.Tests.Editor
                 Check(ui.targetIpInputField.interactable && ui.interfaceDropdown.interactable && !string.IsNullOrEmpty(router.LastError),
                     "Network failure unlocks settings and preserves its reason."); assertions++;
 
+                assertions += CheckLifecycleStops(router, ui, session, route);
+
                 var networkUI = root.AddComponent<NetworkInfoUI>();
                 var item = Child<NetworkItemView>(root);
                 item.typeImage = Child<Image>(root);
@@ -78,6 +80,44 @@ namespace UTXR.Tests.Editor
             }
             finally { if (router != null) router.StopPublishing(); UnityEngine.Object.DestroyImmediate(root); }
             return assertions;
+        }
+
+        private static int CheckLifecycleStops(XRInputDdsRouter router, XRPublishingUIController ui,
+            XRPublishSession session, XRPublishRoute route)
+        {
+            int stopped = 0;
+            router.PublishingChanged += running => { if (!running) stopped++; };
+            var plan = new XRPublishPlan(new[] { route });
+            (string Method, object[] Args)[] callbacks =
+            {
+                ("OnApplicationPause", new object[] { true }),
+                ("OnApplicationFocus", new object[] { false }),
+                ("OnApplicationQuit", Array.Empty<object>()),
+                ("OnDisable", Array.Empty<object>()),
+                ("OnDestroy", Array.Empty<object>())
+            };
+
+            for (int i = 0; i < callbacks.Length; i++)
+            {
+                var (method, args) = callbacks[i];
+                var transport = new Transport();
+                session.Start(plan, transport);
+                ui.serviceToggle.SetIsOnWithoutNotify(true);
+                ui.targetIpInputField.interactable = false;
+                ui.interfaceDropdown.interactable = false;
+
+                Invoke(router, "OnApplicationPause", false);
+                Invoke(router, "OnApplicationFocus", true);
+                Check(router.IsPublishing && stopped == i, "Resume and focus gain leave an active session alone.");
+                Invoke(router, method, args);
+                Invoke(router, method, args);
+                Check(!router.IsPublishing && stopped == i + 1 && transport.Disposes == 1,
+                    $"{method} releases the session and emits exactly one stop event.");
+                Check(!ui.serviceToggle.isOn && ui.targetIpInputField.interactable && ui.interfaceDropdown.interactable &&
+                    router.LastError == null, $"{method} restores the subscribed UI to Stopped.");
+            }
+
+            return callbacks.Length * 3;
         }
 
         private static T Child<T>(GameObject parent) where T : Component

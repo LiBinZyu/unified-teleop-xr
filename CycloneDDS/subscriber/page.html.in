@@ -15,6 +15,13 @@
     </div>
     <div class="toolbar-right">
       <span id="connection" role="status" class="connection"><i></i><span>Connecting</span></span>
+      <div id="network" class="network-picker pill">
+        <span id="network-name" aria-hidden="true">Automatic</span>
+        <select id="network-interface" aria-label="DDS network interface" aria-describedby="network-status" disabled>
+          <option value="">Automatic</option>
+        </select>
+      </div>
+      <span id="network-status" class="sr-only" role="status"></span>
       <button id="monitor-toggle" class="pill monitor-toggle" type="button" aria-controls="monitor" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>Data Monitor</span>
       </button>
@@ -33,6 +40,7 @@
           <h3>Hands</h3>
           <div id="hand-switches"></div>
         </section>
+        <div id="body-switches"></div>
         <section class="controller-group">
           <h3>Controllers</h3>
           <div id="input-switches"></div>
@@ -53,9 +61,14 @@
     <section class="scene-pane" aria-labelledby="scene-heading">
       <header class="pane-heading">
         <h2 id="scene-heading">3D View</h2>
-        <button id="fit-view" class="icon-button" title="Fit view" aria-label="Fit view" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/><circle cx="12" cy="12" r="3"/></svg>
-        </button>
+        <div class="scene-actions">
+          <button id="toggle-axes" class="icon-button" title="Show axes" aria-label="Show axes" aria-pressed="true" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V3m0 11-9 6m9-6 9 6M9 6l3-3 3 3M4 16l-1 4 4 1m13-5 1 4-4 1"/></svg>
+          </button>
+          <button id="fit-view" class="icon-button" title="Fit view" aria-label="Fit view" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
       </header>
       <div id="viewport" class="viewport">
         <div id="scene-labels" class="scene-labels" aria-hidden="true"></div>

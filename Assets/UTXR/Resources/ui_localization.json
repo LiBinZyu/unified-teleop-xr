@@ -84,10 +84,10 @@
     "en_Au": "Motion Tracker",
     "jp": "モーショントラッカー"
   },
-  "Motion Tracking": {
+  "Body Tracking": {
     "zh_CN": "体感追踪",
-    "en_Au": "Motion Tracking",
-    "jp": "モーショントラッキング"
+    "en_Au": "Body Tracking",
+    "jp": "ボディトラッキング"
   },
   "End-effector": {
     "zh_CN": "机械臂末端",
@@ -438,6 +438,21 @@
     "zh_CN": "双目",
     "en_Au": "Stereo",
     "jp": "ステレオ"
+  },
+  "Stereo Flow": {
+    "zh_CN": "双目算法",
+    "en_Au": "Stereo Flow",
+    "jp": "ステレオ方式"
+  },
+  "Distance": {
+    "zh_CN": "距离",
+    "en_Au": "Distance",
+    "jp": "距離"
+  },
+  "Rotation": {
+    "zh_CN": "旋转",
+    "en_Au": "Rotation",
+    "jp": "回転"
   },
   "Mono": {
     "zh_CN": "单目",

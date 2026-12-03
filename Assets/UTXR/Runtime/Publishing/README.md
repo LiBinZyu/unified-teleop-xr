@@ -16,6 +16,8 @@
 
 [XRPublishingUIController.cs](../UI/XRPublishingUIController.cs) handles the publishing toggle, destination IP, and network interface selection. [XRPublishMessageListUI.cs](../UI/XRPublishMessageListUI.cs) generates the message rows in the editor and keeps the labels, toggles, and enabled flags in sync at runtime. The configuration has no dependency on UI controls.
 
+The router stops publishing when the app pauses, loses focus, or quits, or when the router is disabled or destroyed. The session releases its data sources and DDS transport. `PublishingChanged(false)` switches off the publishing toggle and unlocks the network settings. Restart publishing manually after the app regains focus or the router is re-enabled.
+
 ## Data flow
 
 ```text

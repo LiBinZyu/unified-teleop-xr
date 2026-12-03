@@ -29,7 +29,7 @@ namespace UTXR.Publishing
             if (_disposed || _ownsRuntime) throw new InvalidOperationException("This DDS transport cannot be opened again.");
             if (channels.Count == 0) return; // All message switches off: acquire no DDS runtime or writers.
             if (CddsNative.cdds_is_initialized())
-                throw new InvalidOperationException("DDS is already owned by another publisher. Stop the legacy DdsPublisher before starting this router.");
+                throw new InvalidOperationException("Stop the active DDS session before starting this router.");
             Check(CddsNative.cdds_init(_domainId, _configurationXml), "Initialize DDS");
             _ownsRuntime = true;
             foreach (var channel in channels)
@@ -57,9 +57,9 @@ namespace UTXR.Publishing
             double x = vector.x, y = vector.y, z = vector.z;
             double qx = rotation.x, qy = rotation.y, qz = rotation.z, qw = rotation.w;
             if (channel.ConvertCoordinates)
-                DdsConfig.UnityToRos(vector, rotation, out x, out y, out z, out qx, out qy, out qz, out qw);
+                UnityRosCoordinates.UnityToRos(vector, rotation, out x, out y, out z, out qx, out qy, out qz, out qw);
             double ax = sample.Angular.x, ay = sample.Angular.y, az = sample.Angular.z;
-            if (channel.ConvertCoordinates) DdsConfig.UnityToRos(sample.Angular, out ax, out ay, out az);
+            if (channel.ConvertCoordinates) UnityRosCoordinates.UnityToRos(sample.Angular, out ax, out ay, out az);
             int result = channel.Type switch
             {
                 DdsMessageType.GeometryPointStamped => CddsNative.cdds_publish_point_stamped(handle, timestampNs, channel.FrameId, x, y, z),

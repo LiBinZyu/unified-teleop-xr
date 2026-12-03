@@ -7,8 +7,9 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import leftFBX from "./assets/LeftHand.fbx";
 import rightFBX from "./assets/RightHand.fbx";
+import { createBodyView } from "./body.js";
 import { applyHandShader, loadFingerMask } from "./hand-shader.js";
-import { joints, validJoint, visuals } from "./protocol.js";
+import { bodyTopic, handTopics, joints, readRosPose, validJoint, visuals } from "./protocol.js";
 
 const axes = [
   { dir: new Vector3(0, 0, -1), color: "#ff756d" },
@@ -18,12 +19,6 @@ const axes = [
 const labelOffset = new Vector3(0, 0.07, 0);
 const origin = new Vector3();
 const fbxToJoint = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
-
-function readRosPose(data, offset, position, orientation) {
-  // ROS X forward/Y left/Z up → Three X right/Y up/Z back. This is a proper rotation.
-  position.set(-data[offset + 1], data[offset + 2], -data[offset]);
-  orientation.set(-data[offset + 4], data[offset + 5], -data[offset + 3], data[offset + 6]).normalize();
-}
 
 function createHand(side, fingerMask) {
   const left = side === "left";
@@ -76,13 +71,14 @@ function createAxes(color, size) {
   return object;
 }
 
-export function createScene(viewport, labels, empty, fitButton) {
+export function createScene(viewport, labels, empty, fitButton, axesButton) {
   let renderer;
   try {
     renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
   } catch {
     empty.querySelector("span").textContent = "WebGL unavailable";
     fitButton.disabled = true;
+    axesButton.disabled = true;
     return { sync() {}, fit() {} };
   }
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
@@ -105,12 +101,18 @@ export function createScene(viewport, labels, empty, fitButton) {
   fill.position.set(-3, 2, -3);
   scene.add(key, fill);
   const objects = new Map();
+  const poseAxes = new Group();
+  const sceneKey = viewport.querySelector(".scene-key");
   let dirty = true;
   const fingerMask = loadFingerMask(() => { dirty = true; });
+  const bodyView = createBodyView(axes, () => { dirty = true; });
+  const [leftHandTopic, rightHandTopic] = handTopics;
+  poseAxes.add(bodyView.jointAxes);
+  scene.add(bodyView.object, poseAxes);
   let width = 0;
   let height = 0;
 
-  for (const visual of visuals.filter(({ kind }) => kind !== "input")) {
+  for (const visual of visuals.filter(({ kind }) => kind === "hand" || kind === "pose")) {
     let item;
     if (visual.kind === "hand") {
       const side = visual.topic.split("/")[0];
@@ -129,7 +131,7 @@ export function createScene(viewport, labels, empty, fitButton) {
     item.label.textContent = visual.label;
     item.label.hidden = true;
     labels.append(item.label);
-    scene.add(item.object);
+    (visual.kind === "pose" ? poseAxes : scene).add(item.object);
     objects.set(visual.topic, item);
   }
 
@@ -139,6 +141,7 @@ export function createScene(viewport, labels, empty, fitButton) {
     for (const { object, anchor } of objects.values()) {
       if (object.visible) bounds.expandByPoint(anchor.getWorldPosition(position));
     }
+    bounds.union(bodyView.bounds);
     const hasObjects = !bounds.isEmpty();
     const target = hasObjects ? bounds.getCenter(new Vector3()) : new Vector3(0, 1.13, -0.15);
     const span = hasObjects ? bounds.getSize(new Vector3()).length() : 1.4;
@@ -159,7 +162,7 @@ export function createScene(viewport, labels, empty, fitButton) {
     dirty = false;
     renderer.render(scene, camera);
     for (const { object, anchor, label } of objects.values()) {
-      if (!object.visible) {
+      if (!object.visible || !object.parent.visible) {
         label.hidden = true;
         continue;
       }
@@ -174,6 +177,13 @@ export function createScene(viewport, labels, empty, fitButton) {
 
   orbit.addEventListener("change", () => { dirty = true; });
   fitButton.addEventListener("click", fit);
+  axesButton.addEventListener("click", () => {
+    const visible = !poseAxes.visible;
+    poseAxes.visible = visible;
+    sceneKey.hidden = !visible;
+    axesButton.setAttribute("aria-pressed", String(visible));
+    dirty = true;
+  });
   new ResizeObserver(() => {
     width = viewport.clientWidth;
     height = viewport.clientHeight;
@@ -188,8 +198,14 @@ export function createScene(viewport, labels, empty, fitButton) {
 
   return {
     fit,
-    sync(active) {
-      let visible = 0;
+    sync(active, latest) {
+      const showBody = active.has(bodyTopic);
+      if (bodyView.update(
+        active.get(bodyTopic)?.data,
+        showBody ? latest.get(leftHandTopic)?.data : undefined,
+        showBody ? latest.get(rightHandTopic)?.data : undefined,
+      )) dirty = true;
+      let visible = Number(!bodyView.bounds.isEmpty());
       for (const [topic, item] of objects) {
         const sample = active.get(topic);
         if (sample && sample !== item.sample) {

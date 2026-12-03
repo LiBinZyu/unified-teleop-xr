@@ -166,11 +166,7 @@ public sealed class SliderValueRelay : MonoBehaviour
                 : normalized;
         }
 
-        bool integerMode =
-            precisionMode == PrecisionMode.Integer ||
-            (precisionMode == PrecisionMode.Auto &&
-             valueMode == ValueMode.RawValue &&
-             _slider.wholeNumbers);
+        bool integerMode = precisionMode == PrecisionMode.Integer;
 
         int digits = Mathf.Clamp(decimalPlaces, 0, 8);
 

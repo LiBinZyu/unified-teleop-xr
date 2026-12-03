@@ -1,5 +1,6 @@
 // Topics are relative to rt/xr/. See XRPublishConfiguration and XRPublishEncoding.
 export const inputTopic = "controller/input";
+export const bodyTopic = "body/poses";
 export const visuals = [
   { topic: "head/pose", label: "Head", kind: "pose", color: "#ffffff" },
   { topic: "eye/pose", label: "Eye", kind: "pose", color: "#ffcc83" },
@@ -7,8 +8,10 @@ export const visuals = [
   { topic: "right/controller_pose", label: "Right controller", kind: "pose", side: "right", color: "#83e9a2" },
   { topic: "left/hand_joints", label: "Left hand", kind: "hand", color: "#64d2ff" },
   { topic: "right/hand_joints", label: "Right hand", kind: "hand", color: "#83e9a2" },
-  { topic: inputTopic, label: "Input overlay", kind: "input" },
+  { topic: bodyTopic, label: "Body Tracking", kind: "body" },
+  { topic: inputTopic, label: "Controller Input", kind: "input" },
 ];
+export const handTopics = visuals.filter(({ kind }) => kind === "hand").map(({ topic }) => topic);
 
 const fingers = ["Index", "Middle", "Ring", "Little"];
 const segments = ["Metacarpal", "Proximal", "Intermediate", "Distal", "Tip"];
@@ -16,6 +19,14 @@ export const joints = [
   "Wrist", "Palm",
   ...segments.filter((segment) => segment !== "Intermediate").map((segment) => "Thumb" + segment),
   ...fingers.flatMap((finger) => segments.map((segment) => finger + segment)),
+];
+
+// Wire order from BodyDataProvider_Spec.md. The SMPL FBX uses the same names.
+export const bodyJoints = [
+  "Pelvis", "L_Hip", "R_Hip", "Spine1", "L_Knee", "R_Knee", "Spine2", "L_Ankle",
+  "R_Ankle", "Spine3", "L_Foot", "R_Foot", "Neck", "L_Collar", "R_Collar",
+  "Head", "L_Shoulder", "R_Shoulder", "L_Elbow", "R_Elbow", "L_Wrist",
+  "R_Wrist", "L_Hand", "R_Hand",
 ];
 
 export const controls = [
@@ -44,13 +55,28 @@ function arrayFields(names) {
   return names.map((label, index) => ({ label, index }));
 }
 
-const handFields = arrayFields(joints.flatMap((joint) => ["state", ...poseFields].map((key) => `${joint}.${key}`)));
+function jointFields(names, header, kind) {
+  return [
+    ...arrayFields(header),
+    ...names.flatMap((name, joint) => {
+      const offset = header.length + joint * 8;
+      return [
+        { label: `${name}.state`, index: offset },
+        ...poseFields.map((key, index) => ({ label: `${name}.${key}`, index: offset + index + 1, joint, kind })),
+      ];
+    }),
+  ];
+}
+
+const handFields = jointFields(joints, [], "hand");
+const bodyFields = jointFields(bodyJoints, ["version", "valid", "joint_count"], "body");
 const poseChannels = arrayFields(poseFields);
 const twistChannels = arrayFields(twistFields);
 const stateChannel = [{ label: "data" }];
 
 export function fieldsFor(topic) {
   if (topic === inputTopic) return joyFields;
+  if (topic === bodyTopic) return bodyFields;
   if (topic.endsWith("pose")) return poseChannels;
   if (topic.endsWith("velocity")) return twistChannels;
   if (topic.endsWith("hand_joints")) return handFields;
@@ -61,10 +87,8 @@ export function fieldsFor(topic) {
 export function valueOf(data, field) {
   if (field.key) return data?.[field.key]?.[field.index];
   if (field.index !== undefined) {
-    // Discard the zero placeholders accompanying untracked hand joints.
-    if (data?.length === 208 && field.index % 8 && !(data[field.index - field.index % 8] & 2)) {
-      return undefined;
-    }
+    if (field.kind === "hand" && !validJoint(data, field.joint)) return undefined;
+    if (field.kind === "body" && !validBodyJoint(data, field.joint)) return undefined;
     return data?.[field.index];
   }
   return data;
@@ -88,11 +112,26 @@ export function validPose(values, start = 0) {
 }
 
 export function validJoint(values, index) {
-  return (values?.[index * 8] & 2) !== 0 && validPose(values, index * 8 + 1);
+  return values?.length === joints.length * 8
+    && (values[index * 8] & 2) !== 0 && validPose(values, index * 8 + 1);
+}
+
+export function validBodyJoint(values, index) {
+  const offset = 3 + index * 8;
+  return values?.length === 3 + bodyJoints.length * 8
+    && values[0] === 1 && values[1] === 1 && values[2] === bodyJoints.length
+    && values[offset] === 1 && validPose(values, offset + 1);
+}
+
+export function readRosPose(data, offset, position, orientation) {
+  // ROS X forward/Y left/Z up → Three X right/Y up/Z back.
+  position.set(-data[offset + 1], data[offset + 2], -data[offset]);
+  orientation.set(-data[offset + 4], data[offset + 5], -data[offset + 3], data[offset + 6]).normalize();
 }
 
 export function hasVisual(kind, data) {
   if (kind === "pose") return validPose(data);
-  if (kind === "hand") return data?.length === 208 && validJoint(data, 0);
+  if (kind === "hand") return validJoint(data, 0);
+  if (kind === "body") return bodyJoints.some((_, index) => validBodyJoint(data, index));
   return controls.some((control) => controlValues(data, control).some(Number.isFinite));
 }

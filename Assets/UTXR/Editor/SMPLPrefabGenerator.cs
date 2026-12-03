@@ -1,95 +1,77 @@
-﻿using UTXR.BodyTracking;
-#if UNITY_EDITOR
-using UnityEngine;
 using UnityEditor;
+using UnityEngine;
+using UTXR.BodyTracking;
 
 namespace UTXR.Editor
 {
-    public class SMPLPrefabGenerator
+    public static class SMPLPrefabGenerator
     {
+        private const string PrefabPath = "Assets/UTXR/Runtime/BodyTracking/SMPL_Skeleton.prefab";
+
+        // Skin bind offsets from mosh_cmu_7516_f_lbs_10_207_0_v1.0.2.fbx, in meters.
+        // Mirror X for Unity's +Z forward convention. The bind rotations are all identity.
+        private static readonly (string Name, int Parent, Vector3 Position)[] BindPose =
+        {
+            ("Pelvis", -1, new Vector3(0.00277767f, 0.98347707f, 0.02633349f)),
+            ("L_Hip", 0, new Vector3(-0.05480027f, -0.07908711f, -0.01781437f)),
+            ("R_Hip", 0, new Vector3(0.05621697f, -0.08737569f, -0.01397313f)),
+            ("Spine1", 0, new Vector3(-0.00461140f, 0.11877092f, -0.03636630f)),
+            ("L_Knee", 1, new Vector3(-0.04653187f, -0.39515546f, 0.01055888f)),
+            ("R_Knee", 2, new Vector3(0.04573397f, -0.39039226f, -0.00316431f)),
+            ("Spine2", 3, new Vector3(-0.00414663f, 0.13160158f, 0.02489283f)),
+            ("L_Ankle", 4, new Vector3(0.01359747f, -0.43393844f, -0.03470866f)),
+            ("R_Ankle", 5, new Vector3(-0.01816828f, -0.42645414f, -0.03206806f)),
+            ("Spine3", 6, new Vector3(0.00186637f, 0.05290379f, 0.00085105f)),
+            ("L_Foot", 7, new Vector3(-0.04545849f, -0.06086932f, 0.11989515f)),
+            ("R_Foot", 8, new Vector3(0.03458885f, -0.06307499f, 0.12826158f)),
+            ("Neck", 9, new Vector3(0.01303388f, 0.20329730f, -0.02560315f)),
+            ("L_Collar", 9, new Vector3(-0.07023624f, 0.10992651f, -0.01788398f)),
+            ("R_Collar", 9, new Vector3(0.08144978f, 0.10841031f, -0.02216544f)),
+            ("Head", 12, new Vector3(-0.01071829f, 0.09027744f, 0.05190898f)),
+            ("L_Shoulder", 13, new Vector3(-0.11981596f, 0.04639635f, -0.01763808f)),
+            ("R_Shoulder", 14, new Vector3(0.11022079f, 0.04775035f, -0.00748891f)),
+            ("L_Elbow", 16, new Vector3(-0.26047750f, -0.01718634f, -0.02271632f)),
+            ("R_Elbow", 17, new Vector3(0.26455675f, -0.01697282f, -0.02933141f)),
+            ("L_Wrist", 18, new Vector3(-0.26911649f, 0.01310697f, -0.00833619f)),
+            ("R_Wrist", 19, new Vector3(0.27353617f, 0.00900338f, -0.00610075f)),
+            ("L_Hand", 20, new Vector3(-0.08619849f, -0.01053004f, -0.01566573f)),
+            ("R_Hand", 21, new Vector3(0.08783349f, -0.00855314f, -0.01033289f)),
+        };
+
         [MenuItem("Tools/Generate SMPL Skeleton Prefab")]
         public static void GenerateSMPLPrefab()
         {
-            string[] jointNames = new string[]
+            bool exists = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath) != null;
+            var root = exists ? PrefabUtility.LoadPrefabContents(PrefabPath) : new GameObject("SMPL_Skeleton");
+            try
             {
-                "Pelvis", "L_Hip", "R_Hip", "Spine1", "L_Knee", "R_Knee", "Spine2",
-                "L_Ankle", "R_Ankle", "Spine3", "L_Foot", "R_Foot", "Neck", "L_Collar",
-                "R_Collar", "Head", "L_Shoulder", "R_Shoulder", "L_Elbow", "R_Elbow",
-                "L_Wrist", "R_Wrist", "L_Hand", "R_Hand"
-            };
-            
-            // SMPL kinematic tree parents
-            int[] parents = new int[]
-            {
-                -1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 12, 13, 14, 16, 17, 18, 19, 20, 21
-            };
-            
-            // Approximate local positions for a 1.75m standard human in A-pose
-            Vector3[] localPositions = new Vector3[]
-            {
-                new Vector3(0, 0.95f, 0),        // 0: Pelvis (Relative to Root)
-                new Vector3(-0.09f, -0.05f, 0),  // 1: L_Hip
-                new Vector3(0.09f, -0.05f, 0),   // 2: R_Hip
-                new Vector3(0, 0.12f, 0),        // 3: Spine1
-                new Vector3(0, -0.42f, 0),       // 4: L_Knee
-                new Vector3(0, -0.42f, 0),       // 5: R_Knee
-                new Vector3(0, 0.12f, 0),        // 6: Spine2
-                new Vector3(0, -0.4f, 0),        // 7: L_Ankle
-                new Vector3(0, -0.4f, 0),        // 8: R_Ankle
-                new Vector3(0, 0.12f, 0),        // 9: Spine3
-                new Vector3(0, -0.06f, 0.12f),   // 10: L_Foot
-                new Vector3(0, -0.06f, 0.12f),   // 11: R_Foot
-                new Vector3(0, 0.15f, 0.02f),    // 12: Neck
-                new Vector3(-0.06f, 0.1f, 0),    // 13: L_Collar
-                new Vector3(0.06f, 0.1f, 0),     // 14: R_Collar
-                new Vector3(0, 0.12f, 0),        // 15: Head
-                new Vector3(-0.12f, 0, 0),       // 16: L_Shoulder
-                new Vector3(0.12f, 0, 0),        // 17: R_Shoulder
-                new Vector3(-0.18f, -0.18f, 0),  // 18: L_Elbow (A-pose: down and out)
-                new Vector3(0.18f, -0.18f, 0),   // 19: R_Elbow
-                new Vector3(-0.18f, -0.18f, 0),  // 20: L_Wrist
-                new Vector3(0.18f, -0.18f, 0),   // 21: R_Wrist
-                new Vector3(-0.06f, -0.06f, 0),  // 22: L_Hand
-                new Vector3(0.06f, -0.06f, 0),   // 23: R_Hand
-            };
-            
-            // Create a root container so that Pelvis can have an offset of (0, 0.95, 0)
-            GameObject rootContainer = new GameObject("SMPL_Skeleton");
-            // Only add the debug axis script to the root node
-            rootContainer.AddComponent<PoseDebugAxis>();
-            
-            GameObject[] joints = new GameObject[24];
-            
-            for (int i = 0; i < 24; i++)
-            {
-                joints[i] = new GameObject(jointNames[i]);
-                
-                if (parents[i] != -1)
+                if (!root.TryGetComponent<PoseDebugAxis>(out _))
+                    root.AddComponent<PoseDebugAxis>();
+
+                var joints = new Transform[BindPose.Length];
+                for (int i = 0; i < BindPose.Length; i++)
                 {
-                    joints[i].transform.parent = joints[parents[i]].transform;
+                    var (name, parentIndex, position) = BindPose[i];
+                    var parent = parentIndex < 0 ? root.transform : joints[parentIndex];
+                    var joint = parent.Find(name);
+                    if (joint == null)
+                    {
+                        joint = new GameObject(name).transform;
+                        joint.SetParent(parent, false);
+                    }
+                    joint.SetLocalPositionAndRotation(position, Quaternion.identity);
+                    joint.localScale = Vector3.one;
+                    joints[i] = joint;
                 }
-                else
-                {
-                    joints[i].transform.parent = rootContainer.transform;
-                }
-                
-                joints[i].transform.localPosition = localPositions[i];
+
+                if (PrefabUtility.SaveAsPrefabAsset(root, PrefabPath) == null)
+                    throw new System.InvalidOperationException($"Could not save {PrefabPath}");
             }
-            
-            string folderPath = Application.dataPath + "/UTXR/Runtime/BodyTracking";
-            if (!System.IO.Directory.Exists(folderPath))
+            finally
             {
-                System.IO.Directory.CreateDirectory(folderPath);
-                AssetDatabase.Refresh();
+                if (exists) PrefabUtility.UnloadPrefabContents(root);
+                else Object.DestroyImmediate(root);
             }
-            
-            string path = "Assets/UTXR/Runtime/BodyTracking/SMPL_Skeleton.prefab";
-            PrefabUtility.SaveAsPrefabAsset(rootContainer, path);
-            Object.DestroyImmediate(rootContainer);
-            
-            Debug.Log("SMPL Skeleton Prefab with A-pose successfully created at " + path);
         }
     }
 }
-#endif
-

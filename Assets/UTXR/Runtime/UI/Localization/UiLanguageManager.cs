@@ -9,10 +9,12 @@ using UTXR.Core;
 using Logger = UTXR.Core.Logger;
 namespace UTXR.UI.Localization
 {
+    [PrefsCatalog]
     [RequireComponent(typeof(UiLocalization))]
     public class UILanguageManager : MonoBehaviour
     {
-        public const string PREF_KEY_LANGUAGE = "UTXR_Language";
+        public static readonly PrefKey<LanguageType> LanguagePref =
+            PlayerPrefsManager.Define("UTXR_Language", "Localization", LanguageType.en_Au);
         private const string TAG = "[UILanguageManager]";
         public static UILanguageManager Instance { get; private set; }
         
@@ -48,7 +50,7 @@ namespace UTXR.UI.Localization
             if (CurrentLanguage != newLang)
             {
                 CurrentLanguage = newLang;
-                PlayerPrefsManager.SetEnum(PREF_KEY_LANGUAGE, newLang);
+                PlayerPrefsManager.Set(LanguagePref, newLang);
                 Logger.LogApp($"{TAG} Language updated to: {CurrentLanguage}");
                 OnLanguageChanged?.Invoke();
             }
@@ -71,7 +73,7 @@ namespace UTXR.UI.Localization
     
         public void SyncLanguageFromPref()
         {
-            LanguageType prefLanguage = PlayerPrefsManager.GetEnum(PREF_KEY_LANGUAGE, LanguageType.en_Au); 
+            LanguageType prefLanguage = PlayerPrefsManager.Get(LanguagePref);
     
             if (CurrentLanguage != prefLanguage)
             {

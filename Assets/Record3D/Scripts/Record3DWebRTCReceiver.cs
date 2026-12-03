@@ -119,6 +119,9 @@ namespace Record3D
             _isConnected = false;
             _isConnecting = false;
             _activeK = null;
+            _originalRgbWidth = 720;
+            _originalRgbHeight = 960;
+            InitDefaultMetadata();
             _loggedMissingActiveK = false;
             _poseUpdateCount = 0;
             _activeVideoTexture = null;
@@ -422,6 +425,15 @@ namespace Record3D
             }
 
             _isConnecting = false;
+            if (!_latestMetadata.hasMetricCalibration)
+            {
+                yield return signaling.RetrieveMetadata((matrix, width, height) =>
+                {
+                    if (IsSessionCurrent(session) && !_latestMetadata.hasMetricCalibration)
+                        TryApplyMetricCalibration(matrix, width, height);
+                }, null);
+            }
+            if (!IsSessionCurrent(session)) yield break;
             _connectCoroutine = null;
         }
 
@@ -500,7 +512,7 @@ namespace Record3D
             int currentRgbW = tex.width / 2;
             int currentRgbH = tex.height;
 
-            if (currentRgbW <= 0 || currentRgbH <= 0)
+            if (currentRgbW <= 0 || currentRgbH <= 0 || tex.width % 2 != 0)
                 return;
 
             _latestMetadata.currentRgbWidth = currentRgbW;
@@ -511,20 +523,21 @@ namespace Record3D
                 if (!_loggedMissingActiveK)
                 {
                     _loggedMissingActiveK = true;
-                    Record3DLogger.Error(Record3DLogCategory.Metadata, "[Record3D] _activeK is null or invalid! No camera intrinsics received from DataChannel yet. Skipping unprojection.");
+                    Record3DLogger.Metadata("Waiting for calibrated camera intrinsics from Record3D.", Record3DLogLevel.Warning);
                 }
                 return;
             }
             _loggedMissingActiveK = false;
 
-            // Recompute unprojection every frame based on the active texture resolution and intrinsics.
-            // As WebRTC dynamically adapts video resolution, this ensures 3D metric scale remains 100% constant!
-            _latestMetadata.unprojection = Record3DCoordinateConverter.ComputeUnprojection(
+            // Adapt camera intrinsics to the active texture resolution after WebRTC resizing.
+            if (!Record3DCoordinateConverter.TryComputeUnprojection(
                 _activeK,
                 currentRgbW,
                 currentRgbH,
                 _originalRgbWidth,
-                _originalRgbHeight);
+                _originalRgbHeight,
+                out _latestMetadata.unprojection))
+                return;
 
             OnFrameReceived?.Invoke(tex, _latestMetadata);
         }
@@ -545,11 +558,7 @@ namespace Record3D
                 }
 
                 if (payload != null)
-                {
                     _latestMetadata.timestamp = payload.timestamp;
-                    if (payload.originalRgbWidth > 0) _originalRgbWidth = payload.originalRgbWidth;
-                    if (payload.originalRgbHeight > 0) _originalRgbHeight = payload.originalRgbHeight;
-                }
 
                 // 1. Intrinsics matrix
                 float[] k = (payload != null && payload.intrinsicMatrixRgb != null && payload.intrinsicMatrixRgb.Length >= 9)
@@ -558,10 +567,14 @@ namespace Record3D
 
                 if (k != null && k.Length >= 9)
                 {
-                    _activeK = k;
-                    int curW = _latestMetadata.currentRgbWidth > 0 ? _latestMetadata.currentRgbWidth : _originalRgbWidth;
-                    int curH = _latestMetadata.currentRgbHeight > 0 ? _latestMetadata.currentRgbHeight : _originalRgbHeight;
-                    _latestMetadata.unprojection = Record3DCoordinateConverter.ComputeUnprojection(_activeK, curW, curH, _originalRgbWidth, _originalRgbHeight);
+                    int width = payload?.originalRgbWidth ?? 0;
+                    int height = payload?.originalRgbHeight ?? 0;
+                    if (!TryApplyMetricCalibration(k, width, height) && !_latestMetadata.hasMetricCalibration)
+                    {
+                        _activeK = k;
+                        if (width > 0) _originalRgbWidth = width;
+                        if (height > 0) _originalRgbHeight = height;
+                    }
                 }
                 else if (_activeK == null)
                 {
@@ -573,7 +586,7 @@ namespace Record3D
                     ? payload.pose
                     : ExtractFloatArray(json, "\"pose\":");
 
-                if (pose != null && pose.Length >= 7)
+                if (Record3DCoordinateConverter.IsValidPose(pose))
                 {
                     Record3DCoordinateConverter.ConvertPose(
                         pose,
@@ -581,6 +594,7 @@ namespace Record3D
                         out _latestMetadata.cameraRotation,
                         out _latestMetadata.poseMatrix
                     );
+                    _latestMetadata.hasDevicePose = true;
 
                     _poseUpdateCount++;
                     if (_poseUpdateCount == 1 || _poseUpdateCount % 300 == 0)
@@ -595,6 +609,18 @@ namespace Record3D
             {
                 Record3DLogger.Metadata($"Error parsing DataChannel JSON: {ex.Message}", Record3DLogLevel.Warning);
             }
+        }
+
+        private bool TryApplyMetricCalibration(float[] intrinsics, int width, int height)
+        {
+            if (!Record3DCoordinateConverter.TryComputeUnprojection(intrinsics, width, height, width, height, out _))
+                return false;
+
+            _activeK = intrinsics;
+            _originalRgbWidth = width;
+            _originalRgbHeight = height;
+            _latestMetadata.hasMetricCalibration = true;
+            return true;
         }
 
         private static float[] ExtractFloatArray(string json, string key)

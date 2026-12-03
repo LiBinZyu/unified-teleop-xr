@@ -412,16 +412,18 @@ namespace Record3D
             try
             {
                 Record3DDeviceMetadata meta = JsonUtility.FromJson<Record3DDeviceMetadata>(text);
-                if (meta != null && meta.K != null && meta.K.Length >= 9)
+                if (meta != null && meta.K != null && meta.K.Length >= 9 &&
+                    meta.originalSize != null && meta.originalSize.Length >= 2 &&
+                    meta.originalSize[0] > 0 && meta.originalSize[1] > 0)
                 {
-                    int w = (meta.originalSize != null && meta.originalSize.Length >= 2) ? meta.originalSize[0] : 720;
-                    int h = (meta.originalSize != null && meta.originalSize.Length >= 2) ? meta.originalSize[1] : 960;
+                    int w = meta.originalSize[0];
+                    int h = meta.originalSize[1];
                     Record3DLogger.Signaling($"Parsed device metadata: {w}x{h}, fx={meta.K[0]}, fy={meta.K[4]}");
                     onMetadataReceived?.Invoke(meta.K, w, h);
                 }
                 else
                 {
-                    string errMsg = $"Metadata payload missing K elements: {text}";
+                    string errMsg = "Metadata payload is missing camera intrinsics or the original image size.";
                     Record3DLogger.Signaling(errMsg, Record3DLogLevel.Warning);
                     onError?.Invoke(errMsg);
                 }

@@ -1,0 +1,7 @@
+{
+    "name": "Record3D.Tests",
+    "rootNamespace": "Record3D.Tests",
+    "references": ["Record3D"],
+    "includePlatforms": ["Editor"],
+    "optionalUnityReferences": ["TestAssemblies"]
+}

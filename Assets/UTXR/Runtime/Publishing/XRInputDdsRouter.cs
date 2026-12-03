@@ -85,13 +85,17 @@ namespace UTXR.Publishing
 
         public void StopPublishing()
         {
-            bool wasPublishing = IsPublishing;
-            try { _session.Stop(); }
+            if (!IsPublishing) return;
+            try
+            {
+                _session.Stop();
+                LastError = null;
+            }
             catch (Exception error) { RecordError(error); throw; }
             finally
             {
                 _messagesDirty = false;
-                if (wasPublishing)
+                if (!IsPublishing)
                 {
                     Logger.LogFile("[XRInputDdsRouter] Publishing stopped.");
                     PublishingChanged?.Invoke(false);
@@ -157,6 +161,19 @@ namespace UTXR.Publishing
             _networkService = null;
             StopPublishing();
         }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) StopPublishing();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) StopPublishing();
+        }
+
+        private void OnApplicationQuit() => StopPublishing();
+        private void OnDestroy() => StopPublishing();
 
         private void HandleMessagesChanged() => _messagesDirty = IsPublishing;
 

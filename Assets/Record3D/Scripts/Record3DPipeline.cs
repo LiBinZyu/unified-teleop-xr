@@ -32,6 +32,7 @@ namespace Record3D
         private Vector3 _initialCameraPosition = Vector3.zero;
         private Quaternion _initialCameraRotation = Quaternion.identity;
         private Record3DMetadataInfo _latestMetadata;
+        private bool _hasCalibratedStereoFrame;
 
         // Diagnostics
         private float _fps = 0f;
@@ -101,7 +102,8 @@ namespace Record3D
                 RoomScanMeshLod = _manager.RoomScanMeshLod,
                 RoomScanDepthThreshold = _manager.RoomScanDepthThreshold,
                 FresnelLightColor = _manager.FresnelLightColor,
-                FresnelDarkColor = _manager.FresnelDarkColor
+                FresnelDarkColor = _manager.FresnelDarkColor,
+                StereoWindow = _manager.StereoWindow
             };
 
             // 3. Coordinate System Visualizer
@@ -215,6 +217,10 @@ namespace Record3D
 
         public void ResetPose()
         {
+            _hasCalibratedStereoFrame = false;
+            _renderer?.ResetStereoWindow();
+            if (_gpuProcessor?.EnableTemporalFusion == true)
+                _gpuProcessor.ClearKeyframes();
             _hasInitialPose = false;
             _initialCameraPosition = Vector3.zero;
             _initialCameraRotation = Quaternion.identity;
@@ -274,13 +280,18 @@ namespace Record3D
                 _fpsTimer = 0f;
             }
 
+            _coordinateVisualizer?.UpdateGizmoVisibility();
             if (!_isPipelineRunning || !Application.isPlaying)
                 return;
 
             // Connection state transitions
             bool connected = IsConnected;
             if (connected && !_wasConnectedLastFrame) OnConnected?.Invoke();
-            else if (!connected && _wasConnectedLastFrame) OnDisconnected?.Invoke();
+            else if (!connected && _wasConnectedLastFrame)
+            {
+                if (_hasInitialPose || _hasCalibratedStereoFrame) ResetPose();
+                OnDisconnected?.Invoke();
+            }
             _wasConnectedLastFrame = connected;
 
             // Auto-connect dispatch
@@ -317,6 +328,8 @@ namespace Record3D
                 _renderer.RoomScanDepthThreshold = _manager.RoomScanDepthThreshold;
                 _renderer.FresnelLightColor = _manager.FresnelLightColor;
                 _renderer.FresnelDarkColor = _manager.FresnelDarkColor;
+                _renderer.StereoWindow = _manager.StereoWindow;
+                _renderer.ImageRotation = _manager.ImageRotation;
 
                 _gpuProcessor.FlipY = _manager.FlipY;
                 _gpuProcessor.Anchors = _manager.RoomScanAnchors;
@@ -327,7 +340,8 @@ namespace Record3D
                 _gpuProcessor.DepthThreshold = _manager.DepthThreshold;
                 _gpuProcessor.DitherRange = _manager.DitherRange;
 
-                _renderer.Render(_gpuProcessor, _manager.transform);
+                if (_manager.RenderingMode != RenderingMode.StereoWindow || (IsConnected && _hasCalibratedStereoFrame))
+                    _renderer.Render(_gpuProcessor, _manager.transform);
             }
 
             // Update coordinate visualizer
@@ -344,10 +358,9 @@ namespace Record3D
             if (now - _lastIngestTime < minInterval) return;
             _lastIngestTime = now;
 
-            // Pose Calibration / Zero-Start Anchoring to Transform
-            if (_manager.UseDevicePose)
+            if (metadata.hasDevicePose)
             {
-                if (!_hasInitialPose && metadata.timestamp > 0)
+                if (!_hasInitialPose)
                 {
                     _initialCameraPosition = metadata.cameraPosition;
                     _initialCameraRotation = metadata.cameraRotation;
@@ -356,16 +369,13 @@ namespace Record3D
                         $"[Record3D] Initial iPhone reference locked: Pos={_initialCameraPosition:F3}, Rot={_initialCameraRotation.eulerAngles:F1}°");
                 }
 
-                if (_hasInitialPose)
-                {
-                    Quaternion relRot = Quaternion.Inverse(_initialCameraRotation) * metadata.cameraRotation;
-                    Vector3 relPos = Quaternion.Inverse(_initialCameraRotation) * (metadata.cameraPosition - _initialCameraPosition);
-
-                    metadata.cameraPosition = relPos;
-                    metadata.cameraRotation = relRot;
-                    metadata.poseMatrix = Matrix4x4.TRS(relPos, relRot, Vector3.one);
-                }
+                Quaternion originInverse = Quaternion.Inverse(_initialCameraRotation);
+                metadata.cameraPosition = originInverse * (metadata.cameraPosition - _initialCameraPosition);
+                metadata.cameraRotation = originInverse * metadata.cameraRotation;
             }
+
+            if (_manager.UseDevicePose && metadata.hasDevicePose)
+                metadata.poseMatrix = Matrix4x4.TRS(metadata.cameraPosition, metadata.cameraRotation, Vector3.one);
             else
             {
                 metadata.cameraPosition = Vector3.zero;
@@ -381,10 +391,17 @@ namespace Record3D
             Texture ingestSnapshot = SnapshotVideoFrame(sourceTex);
             if (ingestSnapshot == null) return;
 
+            _gpuProcessor.EnableTemporalFusion = _manager.DepthFilterEnabled;
+            _gpuProcessor.RgbSharpen = _manager.RgbSharpen;
+            uint previousFrame = _gpuProcessor.ProcessedFrameCount;
             _gpuProcessor.ProcessFrame(ingestSnapshot, metadata);
+            if (_gpuProcessor.ProcessedFrameCount != previousFrame)
+                _hasCalibratedStereoFrame = metadata.hasMetricCalibration;
             OnFrameReceived?.Invoke(ingestSnapshot, metadata);
 
-            _statusMessage = $"WebRTC Live ({_gpuProcessor.CurrentRgbWidth}x{_gpuProcessor.CurrentRgbHeight}) @ {_manager.IngestFps}fps";
+            _statusMessage = _manager.RenderingMode == RenderingMode.StereoWindow && !_hasCalibratedStereoFrame
+                ? "Stereo Window is waiting for calibrated iPhone intrinsics and image size."
+                : $"WebRTC Live ({_gpuProcessor.CurrentRgbWidth}x{_gpuProcessor.CurrentRgbHeight}) @ {_manager.IngestFps}fps";
         }
 
         private Texture SnapshotVideoFrame(Texture sourceTex)
@@ -448,6 +465,7 @@ namespace Record3D
             _isShuttingDown = true;
             _isPipelineRunning = false;
             _pendingAutoConnect = false;
+            _renderer?.ResetStereoWindow();
 
             _autoProbe?.SetEnable(false);
 

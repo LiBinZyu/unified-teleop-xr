@@ -44,26 +44,40 @@ namespace Record3D
             }
 
             position = ConvertPosition(rawPose[4], rawPose[5], rawPose[6]);
-            rotation = ConvertRotation(rawPose[0], rawPose[1], rawPose[2], rawPose[3]);
+            rotation = Quaternion.Normalize(ConvertRotation(rawPose[0], rawPose[1], rawPose[2], rawPose[3]));
             poseMatrix = Matrix4x4.TRS(position, rotation, Vector3.one);
         }
 
-        public static Vector4 ComputeUnprojection(float[] intrinsicMatrix, int currentW, int currentH, int origW, int origH)
+        public static bool TryComputeUnprojection(float[] intrinsicMatrix, int currentW, int currentH, int origW, int origH,
+            out Vector4 unprojection)
         {
-            if (origH <= 0) origH = 960;
-            float scale = (float)currentH / origH;
+            unprojection = default;
+            if (intrinsicMatrix == null || intrinsicMatrix.Length < 9 ||
+                currentW <= 0 || currentH <= 0 || origW <= 0 || origH <= 0)
+                return false;
 
-            float fx = (intrinsicMatrix != null && intrinsicMatrix.Length >= 1) ? intrinsicMatrix[0] * scale : 713.09f * scale;
-            float fy = (intrinsicMatrix != null && intrinsicMatrix.Length >= 5) ? intrinsicMatrix[4] * scale : 713.09f * scale;
-            float cx = (intrinsicMatrix != null && intrinsicMatrix.Length >= 7) ? intrinsicMatrix[6] * scale : (currentW * 0.5f);
-            float cy = (intrinsicMatrix != null && intrinsicMatrix.Length >= 8) ? intrinsicMatrix[7] * scale : (currentH * 0.5f);
+            float fx = intrinsicMatrix[0] * currentW / origW;
+            float fy = intrinsicMatrix[4] * currentH / origH;
+            float cx = intrinsicMatrix[6] * currentW / origW;
+            float cy = intrinsicMatrix[7] * currentH / origH;
+            if (!float.IsFinite(fx) || !float.IsFinite(fy) || !float.IsFinite(cx) || !float.IsFinite(cy) ||
+                fx <= 1e-4f || fy <= 1e-4f)
+                return false;
 
-            float ifx = 1.0f / (fx > 1e-4f ? fx : 1.0f);
-            float ify = 1.0f / (fy > 1e-4f ? fy : 1.0f);
-            float itx = -cx / (fx > 1e-4f ? fx : 1.0f);
-            float ity = -cy / (fy > 1e-4f ? fy : 1.0f);
+            unprojection = new Vector4(1f / fx, 1f / fy, -cx / fx, -cy / fy);
+            return true;
+        }
 
-            return new Vector4(ifx, ify, itx, ity);
+        internal static bool IsValidPose(float[] pose)
+        {
+            if (pose == null || pose.Length < 7)
+                return false;
+
+            for (int i = 0; i < 7; i++)
+                if (!float.IsFinite(pose[i])) return false;
+
+            float normSquared = pose[0] * pose[0] + pose[1] * pose[1] + pose[2] * pose[2] + pose[3] * pose[3];
+            return normSquared > 0.99f && normSquared < 1.01f;
         }
     }
 }
