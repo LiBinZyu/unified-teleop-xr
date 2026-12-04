@@ -44,15 +44,15 @@ namespace UTXR.Tests.Editor
                 null, new object[] { 2 }, null);
             Set(body, "IsValid", true);
             var bodyPoses = Field<Pose[]>(body, "Poses");
-            bodyPoses[0] = bodyPoses[1] = new Pose(new Vector3(1, 2, 3), new Quaternion(0, 0, 0, 1));
-            var bodyBuffer = new float[19];
+            bodyPoses[0] = new Pose(new Vector3(1, 2, 3), Quaternion.identity);
+            bodyPoses[1] = new Pose(new Vector3(4, 5, 6), Quaternion.identity);
+            var bodyBuffer = new float[14];
             encoding.GetMethod("Body").Invoke(null, new object[] { body, bodyBuffer });
-            Check(bodyBuffer[0] == 1 && bodyBuffer[1] == 1 && bodyBuffer[2] == 2);
-            Check(bodyBuffer[3] == 1 && bodyBuffer[4] == 3 && bodyBuffer[5] == -1 && bodyBuffer[10] == 1);
+            Check(bodyBuffer[0] == 3 && bodyBuffer[1] == -1 && bodyBuffer[2] == 2 && bodyBuffer[6] == 1);
+            Check(bodyBuffer[7] == 6 && bodyBuffer[8] == -4 && bodyBuffer[9] == 5 && bodyBuffer[13] == 1);
             Set(body, "IsValid", false);
             encoding.GetMethod("Body").Invoke(null, new object[] { body, bodyBuffer });
-            Check(bodyBuffer[1] == 0 && bodyBuffer[2] == 2);
-            for (int i = 3; i < bodyBuffer.Length; ++i) Check(bodyBuffer[i] == 0);
+            foreach (float value in bodyBuffer) Check(value == 0);
             return assertions;
         }
 

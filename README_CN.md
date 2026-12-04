@@ -193,6 +193,26 @@ i = 21…25                                        Little
 </details>
 
 <details>
+<summary><b>身体追踪</b></summary>
+
+<pre>
+/xr/body/poses                                std_msgs/msg/Float32MultiArray
+</pre>
+
+`data` 包含以下 24 个 SMPL 关节的位姿，共 168 个 float32 值。第 `i` 个关节从 `data[7*i]` 开始，依次为 `x, y, z, qx, qy, qz, qw`。追踪不可用时，数组全部清零。
+
+<pre>
+ 0 Pelvis     6 Spine2    12 Neck        18 L_Elbow
+ 1 L_Hip      7 L_Ankle   13 L_Collar    19 R_Elbow
+ 2 R_Hip      8 R_Ankle   14 R_Collar    20 L_Wrist
+ 3 Spine1     9 Spine3    15 Head        21 R_Wrist
+ 4 L_Knee    10 L_Foot    16 L_Shoulder  22 L_Hand
+ 5 R_Knee    11 R_Foot    17 R_Shoulder  23 R_Hand
+</pre>
+
+</details>
+
+<details>
 <summary>其它说明</summary>
 
 带 Header 的消息使用 `frame_id = xr_tracking`。坐标转换为 X 轴朝前、Y 轴朝左、Z 轴朝上，位置单位为米。

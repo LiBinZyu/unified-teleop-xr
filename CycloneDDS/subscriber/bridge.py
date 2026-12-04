@@ -181,7 +181,7 @@ class Reader:
             if self.kind == JOY:
                 return {"axes": finite(sample.axes.values(C.c_float, 8)),
                         "buttons": sample.buttons.values(C.c_int32, 6)}
-            length = 3 + 24 * 8 if self.name == BODY_TOPIC else 26 * 8
+            length = 24 * 7 if self.name == BODY_TOPIC else 26 * 8
             return finite(sample.data.values(C.c_float, length + 1))
         if self.kind == UINT32:
             return (self.scalar.value if check(

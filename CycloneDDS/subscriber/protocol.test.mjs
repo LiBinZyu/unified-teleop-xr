@@ -33,21 +33,24 @@ test("an identity rotation at the origin is available but a zero quaternion is n
   assert.equal(hasVisual("pose", [null, 0, 0, 0, 0, 0, 1]), false);
 });
 
-test("body v1 fields honor the header, joint validity and exact frame length", () => {
+test("body fields contain only joint poses at the expected offsets", () => {
   assert.equal(bodyJoints.length, 24);
-  const frame = [1, 1, 24, ...Array(24 * 8).fill(0)];
-  frame.splice(3, 8, 1, 0.5, 0, 1, 0, 0, 0, 1);
+  const frame = Array(168).fill(0);
+  frame.splice(0, 7, 0.5, 0, 1, 0, 0, 0, 1);
+  frame.splice(161, 7, 1.5, 0, 1, 0, 0, 0, 1);
   assert.equal(hasVisual("body", frame), true);
   assert.equal(validBodyJoint(frame, 0), true);
   assert.equal(validBodyJoint(frame, 1), false);
   assert.equal(validJoint(frame, 0), false);
   assert.equal(hasVisual("body", [...frame, 0]), false);
+  assert.equal(hasVisual("body", frame.slice(0, -1)), false);
   const fields = fieldsFor(bodyTopic);
-  assert.equal(valueOf(frame, fields.find(({ label }) => label === "Pelvis.x")), 0.5);
-  assert.equal(valueOf(frame, fields.find(({ label }) => label === "L_Hip.x")), undefined);
-  frame[1] = 0;
-  assert.equal(hasVisual("body", frame), false);
-  frame[1] = 1;
-  frame[0] = 2;
-  assert.equal(hasVisual("body", frame), false);
+  assert.equal(fields.length, 168);
+  assert.equal(fields[0].label, "Pelvis.x");
+  assert.equal(valueOf(frame, fields[0]), 0.5);
+  assert.equal(fields[7].label, "L_Hip.x");
+  assert.equal(valueOf(frame, fields[7]), undefined);
+  assert.equal(fields[161].label, "R_Hand.x");
+  assert.equal(valueOf(frame, fields[161]), 1.5);
+  assert.equal(hasVisual("body", Array(168).fill(0)), false);
 });

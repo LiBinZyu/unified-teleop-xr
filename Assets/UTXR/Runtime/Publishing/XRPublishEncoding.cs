@@ -8,6 +8,8 @@ namespace UTXR.Publishing
     /// <summary>Application wire schemas. Encodes raw poses without changing the source or DDS core.</summary>
     internal static class XRPublishEncoding
     {
+        public const int BodyPoseWidth = 7;
+
         public static void Hand(XRHandFrame frame, float[] buffer)
         {
             Array.Clear(buffer, 0, buffer.Length);
@@ -21,17 +23,14 @@ namespace UTXR.Publishing
 
         public static void Body(XRBodyFrame frame, float[] buffer)
         {
-            Array.Clear(buffer, 0, buffer.Length);
-            buffer[0] = 1;
-            buffer[1] = frame.IsValid ? 1 : 0;
-            buffer[2] = frame.Poses.Length;
-            if (!frame.IsValid) return;
-            for (int i = 0; i < frame.Poses.Length; ++i)
+            if (!frame.IsValid)
             {
-                int offset = 3 + i * 8;
-                buffer[offset] = 1;
-                Pose(frame.Poses[i], buffer, offset + 1);
+                Array.Clear(buffer, 0, buffer.Length);
+                return;
             }
+
+            for (int i = 0; i < frame.Poses.Length; ++i)
+                Pose(frame.Poses[i], buffer, i * BodyPoseWidth);
         }
 
         private static void Pose(Pose pose, float[] buffer, int offset)

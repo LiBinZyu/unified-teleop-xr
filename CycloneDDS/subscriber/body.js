@@ -6,7 +6,7 @@ import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import maskUrl from "./assets/smpl_body_mask.png";
 import { applyBodyShader } from "./hand-shader.js";
-import { bodyJoints, joints, readRosPose, validBodyJoint, validJoint } from "./protocol.js";
+import { bodyJoints, bodyPoseWidth, joints, readRosPose, validBodyJoint, validJoint } from "./protocol.js";
 
 const modelUrl = "/assets/mosh_cmu_7516_f_lbs_10_207_0_v1.0.2.fbx";
 const pelvisFrame = ["L_Hip", "R_Hip", "Pelvis", "Spine1"];
@@ -184,7 +184,7 @@ export function createBodyView(axes, onLoad) {
       let received = 0;
       for (const [index, name] of bodyJoints.entries()) {
         if (!validBodyJoint(body, index)) continue;
-        appendPose(body, 4 + index * 8, 0.05, points[name], name === "Head" ? headRotation : rotation);
+        appendPose(body, index * bodyPoseWidth, 0.05, points[name], name === "Head" ? headRotation : rotation);
         received++;
       }
       complete = received === bodyJoints.length;

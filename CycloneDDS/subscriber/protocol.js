@@ -45,6 +45,7 @@ export const controls = [
 ];
 
 export const poseFields = ["x", "y", "z", "qx", "qy", "qz", "qw"];
+export const bodyPoseWidth = poseFields.length;
 const twistFields = ["linear.x", "linear.y", "linear.z", "angular.x", "angular.y", "angular.z"];
 const joyFields = controls.flatMap(({ label, side, key, indices }) => indices.map((index, axis) => ({
   label: `${side === "left" ? "Left" : "Right"} ${label.length === 1 ? label : label.toLowerCase()}${indices.length === 2 ? (axis ? " Y" : " X") : ""}`,
@@ -55,21 +56,17 @@ function arrayFields(names) {
   return names.map((label, index) => ({ label, index }));
 }
 
-function jointFields(names, header, kind) {
+const handFields = joints.flatMap((name, joint) => {
+  const offset = joint * 8;
   return [
-    ...arrayFields(header),
-    ...names.flatMap((name, joint) => {
-      const offset = header.length + joint * 8;
-      return [
-        { label: `${name}.state`, index: offset },
-        ...poseFields.map((key, index) => ({ label: `${name}.${key}`, index: offset + index + 1, joint, kind })),
-      ];
-    }),
+    { label: `${name}.state`, index: offset },
+    ...poseFields.map((key, index) => ({ label: `${name}.${key}`, index: offset + index + 1, joint, kind: "hand" })),
   ];
-}
+});
+const bodyFields = bodyJoints.flatMap((name, joint) => poseFields.map((key, index) => ({
+  label: `${name}.${key}`, index: joint * bodyPoseWidth + index, joint, kind: "body",
+})));
 
-const handFields = jointFields(joints, [], "hand");
-const bodyFields = jointFields(bodyJoints, ["version", "valid", "joint_count"], "body");
 const poseChannels = arrayFields(poseFields);
 const twistChannels = arrayFields(twistFields);
 const stateChannel = [{ label: "data" }];
@@ -117,10 +114,7 @@ export function validJoint(values, index) {
 }
 
 export function validBodyJoint(values, index) {
-  const offset = 3 + index * 8;
-  return values?.length === 3 + bodyJoints.length * 8
-    && values[0] === 1 && values[1] === 1 && values[2] === bodyJoints.length
-    && values[offset] === 1 && validPose(values, offset + 1);
+  return values?.length === bodyJoints.length * bodyPoseWidth && validPose(values, index * bodyPoseWidth);
 }
 
 export function readRosPose(data, offset, position, orientation) {

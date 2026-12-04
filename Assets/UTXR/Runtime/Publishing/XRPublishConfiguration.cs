@@ -225,7 +225,7 @@ namespace UTXR.Publishing
                 new XRPublishChannel("rt/xr/body/poses", DdsMessageType.StdFloat32MultiArray, DdsQosPreset.SensorData),
                 "Scene-world poses in configured skeleton order", capture =>
                 {
-                    buffer ??= new float[3 + capture.Frame.JointPoses.Length * 8];
+                    buffer ??= new float[capture.Frame.JointPoses.Length * XRPublishEncoding.BodyPoseWidth];
                     XRPublishEncoding.Body(capture.Frame, buffer);
                     return new XRPublishSample(array: buffer);
                 }) };

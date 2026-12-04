@@ -31,7 +31,7 @@ Use the **DDS network interface** dropdown in the viewer toolbar on the gateway 
 ## Controls
 
 - Drag to orbit, scroll to zoom, and right-drag to pan. **Fit view** centers the active tracking data. **Show axes** toggles all pose and joint axes. ROS axes use meters.
-- **Body Tracking（全身追踪）** shows the received body and hand joint poses and the masked SMPL mesh. The mesh starts from the FBX bind pose and fits its bone lengths to the received 24-joint version 1 frame on `/xr/body/poses`. Its head follows the received body Head pose.
+- **Body Tracking（全身追踪）** shows the received body and hand joint poses and the masked SMPL mesh. The mesh starts from the FBX bind pose and fits its bone lengths to the [24 joint poses](../../README.md#data--topics) received on `/xr/body/poses`. Its head follows the received body Head pose.
 - Select the controller model above the image. The overlay shows live values, including zero and negatives, with separate X and Y stick readings.
 - Toggle **Data Monitor** to open or close it. Select fields to plot. Set **Time** to 1–120 seconds and leave **Y min** or **Y max** blank for automatic bounds.
 - Views and overlays disappear when a topic goes offline. Their switches re-enable on valid data. Use `--stale-ms` to change the default one-second timeout.

@@ -190,9 +190,23 @@ Whole-hand flags are sent separately in `hand_tracking_state/data`. Linear and a
 </details>
 
 <details>
-<summary>Body</summary>
+<summary><b>Body Tracking</b></summary>
 
-To be done
+<pre>
+/xr/body/poses                                std_msgs/msg/Float32MultiArray
+</pre>
+
+`data` contains 168 float32 values for the 24 SMPL joints below. Joint `i` starts at `data[7*i]` and stores `x, y, z, qx, qy, qz, qw` in that order. Positions and orientations are in world space. When tracking is unavailable, all values are zero.
+
+<pre>
+ 0 Pelvis     6 Spine2    12 Neck        18 L_Elbow
+ 1 L_Hip      7 L_Ankle   13 L_Collar    19 R_Elbow
+ 2 R_Hip      8 R_Ankle   14 R_Collar    20 L_Wrist
+ 3 Spine1     9 Spine3    15 Head        21 R_Wrist
+ 4 L_Knee    10 L_Foot    16 L_Shoulder  22 L_Hand
+ 5 R_Knee    11 R_Foot    17 R_Shoulder  23 R_Hand
+</pre>
+
 </details>
 
 <details>
