@@ -22,7 +22,7 @@
 </p>
 </div>
 
-> XR → CycloneDDS → ROS 2 链路已使用基于 CycloneDDS 的 ROS 2 接收端验证。计划为 Meta Quest 和 PICO 发布可独立运行的稳定版 APK。UTXR（Unified Teleop XR）是开源 Unity 工具包，只需简单配置，即可通过 OpenXR 和 CycloneDDS 向 ROS 2 传输位姿、速度和交互数据。它已用于机器人遥操作、机械臂操作、远程协助、人机交互（HRI）研究、第一视角数据采集和深度学习工作流。
+> XR → CycloneDDS → ROS 2 链路已使用基于 CycloneDDS 的 ROS 2 接收端验证。长期为 Meta Quest 和 PICO 发布可独立运行的稳定版 APK。UTXR（Unified Teleop XR）是开源 Unity 工具包，只需简单配置，即可通过 OpenXR 和 CycloneDDS 向 ROS 2 传输位姿、速度和交互数据。它已用于机器人遥操作、机械臂操作、远程协助、人机交互（HRI）研究、第一视角数据采集和深度学习工作流。
 
 <a id="quick-start"></a>
 ## 快速开始
@@ -223,10 +223,10 @@ QoS：位姿、速度和关节数组为 BestEffort / Volatile / KeepLast(1)；�
 
 </details>
 
-<div style="display:flex; gap:10px;">
-  <img src="./doc/UTXR-body.jpg" width="60%" style="border-radius: 12px; border: 1px solid #E4E4E8;">
-  <img src="./doc/xr-subscriber-monitor.png" width="40%" style="border-radius: 12px; border: 1px solid #E4E4E8;">
-</div>
+<p>
+  <img src="./doc/UTXR-body.jpg" width="55%" alt="XR Subscriber 身体追踪演示">
+  <img src="./doc/xr-subscriber-monitor.png" width="43%" alt="XR Subscriber 数据监视器">
+</p>
 
 
 上图展示了 [XR Subscriber](./CycloneDDS/subscriber/) 接收 UTXR 的 DDS 消息时的界面。这个调试工具通过 C 插件订阅消息。
@@ -259,7 +259,7 @@ iPhone Pro 的 RGB-D 数据流可通过 Wi-Fi 传输，并在 XR 中重建为空
 该输入源依赖 Marek Simonik 开发的 [Record3D App](https://record3d.app/)。Wi-Fi 传输是该 iOS 应用中的付费功能。要在 UTXR 中使用此功能，需要在苹果应用商店（[App Store](https://apps.apple.com/us/app/record3d-3d-videos/id1477716895?ls=1)）购买该功能。
 
 <div align="center">
-  <img src="./doc/UTXRSpatialVideo.gif" style="width:100%; max-width:600px; border-radius: 16px; border: 1px solid #E4E4E8;">
+  <img src="./doc/UTXRSpatialVideo1.gif" style="width:100%; max-width:800px; border-radius: 16px; border: 1px solid #E4E4E8;">
 </div>
 
 <a id="supported-devices"></a>

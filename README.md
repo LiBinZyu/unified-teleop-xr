@@ -22,7 +22,7 @@ Stream head, eye, hand, and controller tracking data from Meta Quest and PICO di
 </p>
 </div>
 
-> The XR → CycloneDDS → ROS 2 path has been validated with a CycloneDDS-based ROS 2 receiver. Stable standalone APK releases for Meta Quest and PICO are planned. UTXR (Unified Teleop XR) is an open-source Unity toolkit that enables developers to stream tracked motion data to ROS2 systems with minimal setup. It streams pose, velocity, and interaction data using OpenXR and CycloneDDS. It has been used for robot teleoperation, robotic-arm manipulation, remote assistance, HRI research, egocentric data collection, and deep-learning workflows.
+> The XR → CycloneDDS → ROS 2 path has been validated with a CycloneDDS-based ROS 2 receiver. Releases Meta Quest and PICO application. UTXR (Unified Teleop XR) is an open-source Unity toolkit that enables developers to stream tracked motion data to ROS2 systems with minimal setup. It streams pose, velocity, and interaction data using OpenXR and CycloneDDS. It has been used for robot teleoperation, robotic-arm manipulation, remote assistance, HRI research, egocentric data collection, and deep-learning workflows.
 
 <a id="quick-start"></a>
 ## Quick Start
@@ -220,10 +220,10 @@ QoS: poses, velocities and joint arrays use BestEffort / Volatile / KeepLast(1);
 
 </details>
 
-<div style="display:flex; gap:10px;">
-  <img src="./doc/UTXR-body.jpg" width="60%" style="border-radius: 12px; border: 1px solid #E4E4E8;">
-  <img src="./doc/xr-subscriber-monitor.png" width="40%" style="border-radius: 12px; border: 1px solid #E4E4E8;">
-</div>
+<p>
+  <img src="./doc/UTXR-body.jpg" width="55%" alt="Body tracking demo in XR Subscriber">
+  <img src="./doc/xr-subscriber-monitor.png" width="43%" alt="XR Subscriber Data Monitor">
+</p>
 
 The two figures show the [XR Subscriber](./CycloneDDS/subscriber/) interface when receiving dds messages from UTXR. This tool is made to debug and implemented a custom method to subscribe via c-plugin.
 
@@ -254,7 +254,7 @@ Place an iPhone Pro at the remote site to share a spatial view of the environmen
 This input source is dependent on the [Record3D App](https://record3d.app/) by Marek Simonik. Wi-Fi transmit is a paid feature on this iOS App. To use this feature on UTXR, you have to purchase this feature on the [App Store](https://apps.apple.com/us/app/record3d-3d-videos/id1477716895?ls=1).
 
 <div align="center">
-  <img src="./doc/UTXRSpatialVideo.gif" style="width:100%; max-width:600px; border-radius: 16px; border: 1px solid #E4E4E8;">
+  <img src="./doc/UTXRSpatialVideo1.gif" style="width:100%; max-width:800px; border-radius: 16px; border: 1px solid #E4E4E8;">
 </div>
 
 <a id="devices--compatibility"></a>
