@@ -1,0 +1,20 @@
+// From foxglove_msgs/msg/SceneUpdate.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_SCENEUPDATE_
+#define UTXR_IDL_FOXGLOVE_MSGS_SCENEUPDATE_
+
+#include "foxglove_msgs/msg/dds_/SceneEntity_.idl"
+#include "foxglove_msgs/msg/dds_/SceneEntityDeletion_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct SceneUpdate_ {
+        sequence<foxglove_msgs::msg::dds_::SceneEntityDeletion_> deletions;
+
+        sequence<foxglove_msgs::msg::dds_::SceneEntity_> entities;
+      };
+    };
+  };
+};
+
+#endif

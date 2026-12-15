@@ -4,6 +4,11 @@ using System.Collections.ObjectModel;
 
 namespace UTXR.Publishing
 {
+    internal sealed class XRProviderUnavailableException : InvalidOperationException
+    {
+        internal XRProviderUnavailableException(string message) : base(message) { }
+    }
+
     /// <summary>One capture factory, shared by all routes reading that source.</summary>
     public sealed class XRPublishSource
     {

@@ -30,6 +30,34 @@ namespace UTXR.UI
 
         private void OnDisable() => _toggle.onValueChanged.RemoveListener(_listener);
 
+        [ContextMenu("Set Is On True")]
+        private void TurnOn() => SetIsOn(true);
+
+        [ContextMenu("Set Is On False")]
+        private void TurnOff() => SetIsOn(false);
+
+        public void SetIsOn(bool isOn)
+        {
+            var toggle = _toggle != null ? _toggle : GetComponent<Toggle>();
+#if UNITY_EDITOR
+            bool recordEdit = !Application.isPlaying && toggle.isOn != isOn;
+            if (recordEdit)
+            {
+                UnityEditor.Undo.RecordObject(toggle, "Set Toggle Is On");
+                if (targetImage != null) UnityEditor.Undo.RecordObject(targetImage, "Set Toggle Is On");
+            }
+#endif
+            toggle.isOn = isOn;
+            UpdateImage(toggle.isOn);
+#if UNITY_EDITOR
+            if (recordEdit)
+            {
+                UnityEditor.PrefabUtility.RecordPrefabInstancePropertyModifications(toggle);
+                if (targetImage != null) UnityEditor.PrefabUtility.RecordPrefabInstancePropertyModifications(targetImage);
+            }
+#endif
+        }
+
         public static void SetIsOnWithoutNotify(Toggle toggle, bool isOn)
         {
             toggle.SetIsOnWithoutNotify(isOn);

@@ -17,7 +17,7 @@ namespace UTXR.UI
         public GameObject itemTemplate;
         [SerializeField, HideInInspector] private List<GameObject> _items = new();
 
-        private readonly List<(Toggle Toggle, UnityAction<bool> Listener)> _bindings = new();
+        private readonly List<(Toggle Toggle, UnityAction<bool> Listener, XRPublishConfiguration.MessageOption Option)> _bindings = new();
         private XRPublishConfiguration _boundConfiguration;
         private bool _rebind;
 
@@ -32,25 +32,23 @@ namespace UTXR.UI
             Unbind();
             if (configuration == null) return;
             var messages = configuration.Messages;
-            if (_items.Count != messages.Count)
-            {
-                if (Application.isPlaying)
-                    Debug.LogWarning("Generate Message Items in the editor before using the message configuration UI.", this);
-                return;
-            }
+            if (_items.Count != messages.Count && Application.isPlaying)
+                Debug.LogWarning("Generate Message Items in the editor to show all message options.", this);
             _boundConfiguration = configuration;
-            for (int i = 0; i < _items.Count; i++)
+            foreach (var message in messages)
             {
-                if (_items[i] == null) continue;
-                var toggle = _items[i].GetComponentInChildren<Toggle>(true);
-                var label = _items[i].GetComponentInChildren<TMP_Text>(true);
+                string expectedName = "Message " + message.Topic;
+                var item = _items.Find(row => row != null && row.name == expectedName);
+                if (item == null) continue;
+                var toggle = item.GetComponentInChildren<Toggle>(true);
+                var label = item.GetComponentInChildren<TMP_Text>(true);
                 if (toggle == null || label == null)
                     throw new InvalidOperationException("Each message item needs a TMP_Text and a Toggle.");
-                string topic = messages[i].Topic;
+                string topic = message.Topic;
                 label.text = topic;
-                UnityAction<bool> listener = value => configuration.SetMessageEnabled(topic, value);
+                UnityAction<bool> listener = value => _boundConfiguration.SetMessageEnabled(topic, value);
                 toggle.onValueChanged.AddListener(listener);
-                _bindings.Add((toggle, listener));
+                _bindings.Add((toggle, listener, message.Option));
             }
             _boundConfiguration.MessagesChanged += Synchronize;
             Synchronize();
@@ -58,10 +56,8 @@ namespace UTXR.UI
 
         private void Synchronize()
         {
-            var messages = _boundConfiguration.Messages;
-            for (int i = 0; i < _items.Count; i++)
-                if (_items[i] != null)
-                    ToggleHelper.SetIsOnWithoutNotify(_items[i].GetComponentInChildren<Toggle>(true), messages[i].Option.enabled);
+            foreach (var (toggle, _, option) in _bindings)
+                if (toggle != null) ToggleHelper.SetIsOnWithoutNotify(toggle, option.enabled);
         }
 
         private void Unbind()

@@ -10,6 +10,7 @@ namespace UTXR.Editor
 
         // Skin bind offsets from mosh_cmu_7516_f_lbs_10_207_0_v1.0.2.fbx, in meters.
         // Mirror X for Unity's +Z forward convention. The bind rotations are all identity.
+        // Collar and shoulder X offsets are halved to halve the width across the upper-arm roots.
         private static readonly (string Name, int Parent, Vector3 Position)[] BindPose =
         {
             ("Pelvis", -1, new Vector3(0.00277767f, 0.98347707f, 0.02633349f)),
@@ -25,11 +26,11 @@ namespace UTXR.Editor
             ("L_Foot", 7, new Vector3(-0.04545849f, -0.06086932f, 0.11989515f)),
             ("R_Foot", 8, new Vector3(0.03458885f, -0.06307499f, 0.12826158f)),
             ("Neck", 9, new Vector3(0.01303388f, 0.20329730f, -0.02560315f)),
-            ("L_Collar", 9, new Vector3(-0.07023624f, 0.10992651f, -0.01788398f)),
-            ("R_Collar", 9, new Vector3(0.08144978f, 0.10841031f, -0.02216544f)),
+            ("L_Collar", 9, new Vector3(-0.03511812f, 0.10992651f, -0.01788398f)),
+            ("R_Collar", 9, new Vector3(0.04072489f, 0.10841031f, -0.02216544f)),
             ("Head", 12, new Vector3(-0.01071829f, 0.09027744f, 0.05190898f)),
-            ("L_Shoulder", 13, new Vector3(-0.11981596f, 0.04639635f, -0.01763808f)),
-            ("R_Shoulder", 14, new Vector3(0.11022079f, 0.04775035f, -0.00748891f)),
+            ("L_Shoulder", 13, new Vector3(-0.05990798f, 0.04639635f, -0.01763808f)),
+            ("R_Shoulder", 14, new Vector3(0.055110395f, 0.04775035f, -0.00748891f)),
             ("L_Elbow", 16, new Vector3(-0.26047750f, -0.01718634f, -0.02271632f)),
             ("R_Elbow", 17, new Vector3(0.26455675f, -0.01697282f, -0.02933141f)),
             ("L_Wrist", 18, new Vector3(-0.26911649f, 0.01310697f, -0.00833619f)),

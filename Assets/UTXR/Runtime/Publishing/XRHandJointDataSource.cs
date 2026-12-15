@@ -34,7 +34,7 @@ namespace UTXR.Publishing
             internal Capture(XRHandSubsystem subsystem, XRHandCaptureFeatures left, XRHandCaptureFeatures right)
             {
                 if (subsystem == null || !subsystem.running)
-                    throw new InvalidOperationException("The active XR loader must provide a running XRHandSubsystem.");
+                    throw new XRProviderUnavailableException("The active XR loader has no running XRHandSubsystem.");
                 _leftFeatures = left; _rightFeatures = right;
                 Left = new XRHandFrame((left & XRHandCaptureFeatures.Joints) != 0);
                 Right = new XRHandFrame((right & XRHandCaptureFeatures.Joints) != 0);

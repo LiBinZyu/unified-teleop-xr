@@ -4,6 +4,9 @@
   "displayName": "CycloneDDS Plugin",
   "description": "High-performance native CycloneDDS plugin for Unity, enabling direct zero-copy DDS pub/sub over RTPS/UDP.",
   "unity": "6000.0",
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.2"
+  },
   "author": {
     "name": "Bingru Li"
   }

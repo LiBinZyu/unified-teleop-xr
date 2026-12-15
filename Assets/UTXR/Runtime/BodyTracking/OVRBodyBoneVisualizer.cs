@@ -8,12 +8,6 @@ using System.Collections.Generic;
 
 namespace UTXR.BodyTracking
 {
-    [PrefsCatalog]
-    internal static class BodyTrackingPrefs
-    {
-        internal static readonly PrefKey<float> UserHeight =
-            PlayerPrefsManager.Define("Apex_UserHeight", "Body Tracking", 1.65f);
-    }
 
 #if META_XR
     /// <summary>
@@ -100,9 +94,6 @@ namespace UTXR.BodyTracking
 
             if (_ovrBody != null) _ovrBody.enabled = true;
             if (_ovrSkeleton != null) _ovrSkeleton.enabled = true;
-
-            float heightOverride = PlayerPrefsManager.Get(BodyTrackingPrefs.UserHeight);
-            OVRBody.SuggestBodyTrackingCalibrationOverride(heightOverride);
 
             _isTrackingActive = true;
 

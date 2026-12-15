@@ -1,0 +1,23 @@
+// From foxglove_msgs/msg/SpherePrimitive.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_SPHEREPRIMITIVE_
+#define UTXR_IDL_FOXGLOVE_MSGS_SPHEREPRIMITIVE_
+
+#include "foxglove_msgs/msg/dds_/Color_.idl"
+#include "geometry_msgs/msg/dds_/Pose_.idl"
+#include "geometry_msgs/msg/dds_/Vector3_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct SpherePrimitive_ {
+        geometry_msgs::msg::dds_::Pose_ pose;
+
+        geometry_msgs::msg::dds_::Vector3_ size;
+
+        foxglove_msgs::msg::dds_::Color_ color;
+      };
+    };
+  };
+};
+
+#endif

@@ -1,0 +1,53 @@
+// From foxglove_msgs/msg/SceneEntity.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_SCENEENTITY_
+#define UTXR_IDL_FOXGLOVE_MSGS_SCENEENTITY_
+
+#include "builtin_interfaces/msg/dds_/Duration_.idl"
+#include "builtin_interfaces/msg/dds_/Time_.idl"
+#include "foxglove_msgs/msg/dds_/ArrowPrimitive_.idl"
+#include "foxglove_msgs/msg/dds_/CubePrimitive_.idl"
+#include "foxglove_msgs/msg/dds_/CylinderPrimitive_.idl"
+#include "foxglove_msgs/msg/dds_/KeyValuePair_.idl"
+#include "foxglove_msgs/msg/dds_/LinePrimitive_.idl"
+#include "foxglove_msgs/msg/dds_/ModelPrimitive_.idl"
+#include "foxglove_msgs/msg/dds_/SpherePrimitive_.idl"
+#include "foxglove_msgs/msg/dds_/TextPrimitive_.idl"
+#include "foxglove_msgs/msg/dds_/TriangleListPrimitive_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct SceneEntity_ {
+        builtin_interfaces::msg::dds_::Time_ timestamp;
+
+        string frame_id;
+
+        string id;
+
+        builtin_interfaces::msg::dds_::Duration_ lifetime;
+
+        boolean frame_locked;
+
+        sequence<foxglove_msgs::msg::dds_::KeyValuePair_> metadata;
+
+        sequence<foxglove_msgs::msg::dds_::ArrowPrimitive_> arrows;
+
+        sequence<foxglove_msgs::msg::dds_::CubePrimitive_> cubes;
+
+        sequence<foxglove_msgs::msg::dds_::SpherePrimitive_> spheres;
+
+        sequence<foxglove_msgs::msg::dds_::CylinderPrimitive_> cylinders;
+
+        sequence<foxglove_msgs::msg::dds_::LinePrimitive_> lines;
+
+        sequence<foxglove_msgs::msg::dds_::TriangleListPrimitive_> triangles;
+
+        sequence<foxglove_msgs::msg::dds_::TextPrimitive_> texts;
+
+        sequence<foxglove_msgs::msg::dds_::ModelPrimitive_> models;
+      };
+    };
+  };
+};
+
+#endif

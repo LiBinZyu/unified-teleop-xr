@@ -1,0 +1,28 @@
+// From foxglove_msgs/msg/ArrowPrimitive.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_ARROWPRIMITIVE_
+#define UTXR_IDL_FOXGLOVE_MSGS_ARROWPRIMITIVE_
+
+#include "foxglove_msgs/msg/dds_/Color_.idl"
+#include "geometry_msgs/msg/dds_/Pose_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct ArrowPrimitive_ {
+        geometry_msgs::msg::dds_::Pose_ pose;
+
+        double shaft_length;
+
+        double shaft_diameter;
+
+        double head_length;
+
+        double head_diameter;
+
+        foxglove_msgs::msg::dds_::Color_ color;
+      };
+    };
+  };
+};
+
+#endif

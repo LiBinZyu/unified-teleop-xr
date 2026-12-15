@@ -1,0 +1,27 @@
+// From foxglove_msgs/msg/CylinderPrimitive.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_CYLINDERPRIMITIVE_
+#define UTXR_IDL_FOXGLOVE_MSGS_CYLINDERPRIMITIVE_
+
+#include "foxglove_msgs/msg/dds_/Color_.idl"
+#include "geometry_msgs/msg/dds_/Pose_.idl"
+#include "geometry_msgs/msg/dds_/Vector3_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct CylinderPrimitive_ {
+        geometry_msgs::msg::dds_::Pose_ pose;
+
+        geometry_msgs::msg::dds_::Vector3_ size;
+
+        double bottom_scale;
+
+        double top_scale;
+
+        foxglove_msgs::msg::dds_::Color_ color;
+      };
+    };
+  };
+};
+
+#endif

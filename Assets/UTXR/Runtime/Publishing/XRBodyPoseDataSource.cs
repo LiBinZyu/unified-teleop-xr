@@ -18,7 +18,7 @@ namespace UTXR.Publishing
             internal Capture(BodyTrackingCoordinateSystem coordinates)
             {
                 if (coordinates == null || coordinates.skeletonFactory?.generatedJoints == null || coordinates.skeletonFactory.generatedJoints.Length == 0)
-                    throw new InvalidOperationException("Assign an initialized, nonempty body skeleton.");
+                    throw new XRProviderUnavailableException("The body skeleton is unavailable or not initialized.");
                 _coordinates = coordinates;
                 Frame = new XRBodyFrame(coordinates.skeletonFactory.generatedJoints.Length);
             }

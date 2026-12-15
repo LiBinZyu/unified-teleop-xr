@@ -1,0 +1,25 @@
+// From foxglove_msgs/msg/SceneEntityDeletion.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_SCENEENTITYDELETION_
+#define UTXR_IDL_FOXGLOVE_MSGS_SCENEENTITYDELETION_
+
+#include "builtin_interfaces/msg/dds_/Time_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      module SceneEntityDeletion_Constants {
+        const uint8 MATCHING_ID = 0;
+        const uint8 ALL = 1;
+      };
+      struct SceneEntityDeletion_ {
+        builtin_interfaces::msg::dds_::Time_ timestamp;
+
+        uint8 type;
+
+        string id;
+      };
+    };
+  };
+};
+
+#endif

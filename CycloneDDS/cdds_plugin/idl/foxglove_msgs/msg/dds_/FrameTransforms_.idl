@@ -1,0 +1,17 @@
+// From foxglove_msgs/msg/FrameTransforms.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_FRAMETRANSFORMS_
+#define UTXR_IDL_FOXGLOVE_MSGS_FRAMETRANSFORMS_
+
+#include "foxglove_msgs/msg/dds_/FrameTransform_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct FrameTransforms_ {
+        sequence<foxglove_msgs::msg::dds_::FrameTransform_> transforms;
+      };
+    };
+  };
+};
+
+#endif

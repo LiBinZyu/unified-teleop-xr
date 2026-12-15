@@ -32,17 +32,10 @@
     <aside class="inspector" aria-label="Visibility">
       <header class="pane-heading"><h2>Visibility</h2></header>
       <div class="inspector-content">
-        <section>
-          <h3>Pose axes</h3>
-          <div id="pose-switches"></div>
-        </section>
-        <section>
-          <h3>Hands</h3>
-          <div id="hand-switches"></div>
-        </section>
+        <div id="pose-switches"></div>
+        <div id="hand-switches"></div>
         <div id="body-switches"></div>
         <section class="controller-group">
-          <h3>Controllers</h3>
           <div id="input-switches"></div>
           <div class="controller-input">
             <div class="controller-model">

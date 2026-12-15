@@ -1,0 +1,21 @@
+// From foxglove_msgs/msg/Color.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_COLOR_
+#define UTXR_IDL_FOXGLOVE_MSGS_COLOR_
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct Color_ {
+        double r;
+
+        double g;
+
+        double b;
+
+        double a;
+      };
+    };
+  };
+};
+
+#endif

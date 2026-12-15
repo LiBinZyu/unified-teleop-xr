@@ -1,0 +1,28 @@
+// From foxglove_msgs/msg/TextPrimitive.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_TEXTPRIMITIVE_
+#define UTXR_IDL_FOXGLOVE_MSGS_TEXTPRIMITIVE_
+
+#include "foxglove_msgs/msg/dds_/Color_.idl"
+#include "geometry_msgs/msg/dds_/Pose_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct TextPrimitive_ {
+        geometry_msgs::msg::dds_::Pose_ pose;
+
+        boolean billboard;
+
+        double font_size;
+
+        boolean scale_invariant;
+
+        foxglove_msgs::msg::dds_::Color_ color;
+
+        string text;
+      };
+    };
+  };
+};
+
+#endif

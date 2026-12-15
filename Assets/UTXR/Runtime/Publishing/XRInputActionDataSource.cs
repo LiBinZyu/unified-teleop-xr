@@ -67,7 +67,7 @@ namespace UTXR.Publishing
 
             internal Capture(IReadOnlyList<XRActionInput> inputs)
             {
-                if (inputs == null || inputs.Count == 0) throw new ArgumentException("Provide raw inputs to capture.", nameof(inputs));
+                if (inputs == null) throw new ArgumentNullException(nameof(inputs));
                 try
                 {
                     foreach (var input in inputs)

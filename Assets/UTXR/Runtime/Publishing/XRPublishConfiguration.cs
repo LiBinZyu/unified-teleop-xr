@@ -4,6 +4,7 @@ using CycloneDDS;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UTXR.Devices;
+using UTXR.UI;
 
 namespace UTXR.Publishing
 {
@@ -11,6 +12,8 @@ namespace UTXR.Publishing
     [ExecuteAlways]
     public sealed class XRPublishConfiguration : MonoBehaviour
     {
+        internal const string GoalPoseTopic = "/xr/goal_pose";
+
         [Serializable]
         public sealed class MessageOption
         {
@@ -44,7 +47,12 @@ namespace UTXR.Publishing
         public MessageOption rightHandVelocityMessage = new();
         public MessageOption rightHandStateMessage = new();
         public MessageOption bodyPosesMessage = new() { enabled = false };
+        public MessageOption goalPoseMessage = new() { enabled = false };
         public event Action MessagesChanged;
+        [SerializeField] private UIDragStick moveStick;
+        [SerializeField] private UIDragStick yawStick;
+        internal bool HasManualStickInput => controllerInputMessage.enabled &&
+            ((moveStick != null && moveStick.Held) || (yawStick != null && yawStick.Held));
         private volatile bool _settingsDirty;
         private ulong _lastSelection;
         private IReadOnlyList<MessageEntry> _messages;
@@ -69,7 +77,8 @@ namespace UTXR.Publishing
             new MessageEntry("/xr/right/hand_joints", rightHandJointsMessage),
             new MessageEntry("/xr/right/hand_velocity", rightHandVelocityMessage),
             new MessageEntry("/xr/right/hand_tracking_state", rightHandStateMessage),
-            new MessageEntry("/xr/body/poses", bodyPosesMessage) });
+            new MessageEntry("/xr/body/poses", bodyPosesMessage),
+            new MessageEntry(GoalPoseTopic, goalPoseMessage) });
 
         public void SetMessageEnabled(string topic, bool enabled)
         {
@@ -102,6 +111,7 @@ namespace UTXR.Publishing
         public XRInputActionDataSource actionSource;
         public XRHandJointDataSource handSource;
         public XRBodyPoseDataSource bodySource;
+        [SerializeField] private XRSceneControl goalPoseSource;
         public InputActionReference headPosition;
         public InputActionReference headRotation;
         public InputActionReference headLinearVelocity;
@@ -138,20 +148,24 @@ namespace UTXR.Publishing
         {
             foreach (var message in BuildCommon()) { }
             foreach (var message in BuildControllers()) { }
+            if (controllerInputMessage.enabled) ControllerInputs(true);
         }
 
         public XRPublishPlan CreatePlan(XRInputMode mode)
         {
             if (mode != XRInputMode.Controller && mode != XRInputMode.Hand) throw new ArgumentOutOfRangeException(nameof(mode));
             var messages = new List<ActionMessage>(BuildCommon());
-            if (mode == XRInputMode.Controller) messages.AddRange(BuildControllers());
+            bool controllerMode = mode == XRInputMode.Controller;
+            if (controllerMode) messages.AddRange(BuildControllers());
+            if (controllerInputMessage.enabled && (controllerMode || moveStick != null || yawStick != null))
+                messages.Add(ControllerInputs(controllerMode));
             var inputs = new List<XRActionInput>();
             foreach (var message in messages) inputs.AddRange(message.Inputs);
-            if (messages.Count > 0) RequireSource(actionSource, nameof(actionSource));
             var source = actionSource; // Freeze component references as well as the message definitions.
             var selectedInputs = inputs.AsReadOnly();
             var actions = new XRPublishSource("Input actions", () =>
             {
+                if (selectedInputs.Count == 0) return new XRInputActionDataSource.Capture(selectedInputs);
                 RequireSource(source, nameof(actionSource));
                 return source.OpenCapture(selectedInputs);
             });
@@ -159,13 +173,18 @@ namespace UTXR.Publishing
             foreach (var message in messages) routes.Add(message.Bind(actions));
             if (mode == XRInputMode.Hand) routes.AddRange(BuildHands());
             if (bodyPosesMessage.enabled) routes.AddRange(BuildBody());
+            if (goalPoseMessage.enabled)
+            {
+                if (goalPoseSource == null) throw new InvalidOperationException("Assign the Scene Goal Pose source.");
+                routes.Add(goalPoseSource.BuildGoalRoute());
+            }
             return new XRPublishPlan(routes);
         }
 
         private static void RequireSource(Behaviour source, string field)
         {
             if (source == null || !source.isActiveAndEnabled)
-                throw new InvalidOperationException($"Assign and enable '{field}' for the selected publishing plan.");
+                throw new XRProviderUnavailableException($"Assign and enable '{field}' for the selected publishing plan.");
         }
 
         // Disabled messages never construct inputs, allocate message buffers or acquire sources.
@@ -186,7 +205,6 @@ namespace UTXR.Publishing
             if (rightControllerPoseMessage.enabled) yield return Pose("rt/xr/right/controller_pose", rightPosition, rightRotation, rightTrackingState, DdsQosPreset.SensorData);
             if (rightControllerVelocityMessage.enabled) yield return Velocity("rt/xr/right/controller_velocity", rightLinearVelocity, rightAngularVelocity, rightTrackingState, DdsQosPreset.SensorData);
             if (rightControllerStateMessage.enabled) yield return State("rt/xr/right/controller_tracking_state", rightTrackingState, DdsQosPreset.StateTransient);
-            if (controllerInputMessage.enabled) yield return ControllerInputs(DdsQosPreset.Default);
         }
 
         private IEnumerable<XRPublishRoute> BuildHands()
@@ -194,7 +212,6 @@ namespace UTXR.Publishing
             var left = HandFeatures(leftHandJointsMessage, leftHandVelocityMessage, leftHandStateMessage);
             var right = HandFeatures(rightHandJointsMessage, rightHandVelocityMessage, rightHandStateMessage);
             if (left == XRHandCaptureFeatures.None && right == XRHandCaptureFeatures.None) yield break;
-            RequireSource(handSource, nameof(handSource));
             var source = handSource;
             var hands = new XRPublishSource("XR Hands", () => { RequireSource(source, nameof(handSource)); return source.OpenCapture(left, right); });
             if (leftHandJointsMessage.enabled) yield return HandJoints(hands, "rt/xr/left/hand_joints", true, DdsQosPreset.SensorData);
@@ -217,7 +234,6 @@ namespace UTXR.Publishing
 
         private IEnumerable<XRPublishRoute> BuildBody()
         {
-            RequireSource(bodySource, nameof(bodySource));
             var source = bodySource;
             var body = new XRPublishSource("Body", () => { RequireSource(source, nameof(bodySource)); return source.OpenCapture(); });
             float[] buffer = null;
@@ -236,12 +252,12 @@ namespace UTXR.Publishing
         private static XRActionInput Input(InputActionReference reference, XRActionValueKind kind) => new(reference, kind);
 
         private static ActionMessage Pose(string topic, InputActionReference position, InputActionReference rotation, InputActionReference state, DdsQosPreset qos) =>
-            new(new XRPublishChannel(topic, DdsMessageType.GeometryPoseStamped, qos, "xr_tracking", true),
+            new(new XRPublishChannel(topic, DdsMessageType.GeometryPoseStamped, qos, convertCoordinates: true),
                 new[] { Input(position, XRActionValueKind.Vector3), Input(rotation, XRActionValueKind.Quaternion), Input(state, XRActionValueKind.Integer) },
                 a => (a[2].Integer & PoseBits) == PoseBits ? new XRPublishSample(vector: a[0].Vector3, rotation: a[1].Rotation) : null);
 
         private static ActionMessage Velocity(string topic, InputActionReference linear, InputActionReference angular, InputActionReference state, DdsQosPreset qos) =>
-            new(new XRPublishChannel(topic, DdsMessageType.GeometryTwistStamped, qos, "xr_tracking", true),
+            new(new XRPublishChannel(topic, DdsMessageType.GeometryTwistStamped, qos, convertCoordinates: true),
                 new[] { Input(linear, XRActionValueKind.Vector3), Input(angular, XRActionValueKind.Vector3), Input(state, XRActionValueKind.Integer) },
                 a => (a[2].Integer & VelocityBits) == VelocityBits ? new XRPublishSample(vector: a[0].Vector3, angular: a[1].Vector3) : null);
 
@@ -249,21 +265,32 @@ namespace UTXR.Publishing
             new(new XRPublishChannel(topic, DdsMessageType.StdUInt32, qos), new[] { Input(state, XRActionValueKind.Integer) },
                 a => new XRPublishSample(integer: a[0].Integer));
 
-        private ActionMessage ControllerInputs(DdsQosPreset qos)
+        private ActionMessage ControllerInputs(bool controllerMode)
         {
             var axes = new float[8];
             var buttons = new int[6];
-            return new ActionMessage(new XRPublishChannel("rt/xr/controller/input", DdsMessageType.SensorJoy, qos, "xr_tracking"),
-                new[] { Input(leftThumbstick, XRActionValueKind.Vector2), Input(leftTrigger, XRActionValueKind.Float), Input(leftGrip, XRActionValueKind.Float),
+            var move = moveStick;
+            var yaw = yawStick;
+            var inputs = controllerMode
+                ? new[] { Input(leftThumbstick, XRActionValueKind.Vector2), Input(leftTrigger, XRActionValueKind.Float), Input(leftGrip, XRActionValueKind.Float),
                     Input(rightThumbstick, XRActionValueKind.Vector2), Input(rightTrigger, XRActionValueKind.Float), Input(rightGrip, XRActionValueKind.Float),
                     Input(buttonX, XRActionValueKind.Button), Input(buttonY, XRActionValueKind.Button), Input(buttonA, XRActionValueKind.Button),
-                    Input(buttonB, XRActionValueKind.Button), Input(leftThumbstickClick, XRActionValueKind.Button), Input(rightThumbstickClick, XRActionValueKind.Button) }, a =>
+                    Input(buttonB, XRActionValueKind.Button), Input(leftThumbstickClick, XRActionValueKind.Button), Input(rightThumbstickClick, XRActionValueKind.Button) }
+                : Array.Empty<XRActionInput>();
+            return new ActionMessage(new XRPublishChannel("rt/xr/controller/input", DdsMessageType.SensorJoy, DdsQosPreset.Default), inputs, a =>
+            {
+                if (controllerMode)
                 {
                     axes[0] = a[0].Vector2.x; axes[1] = a[0].Vector2.y; axes[2] = a[1].Float; axes[3] = a[2].Float;
                     axes[4] = a[3].Vector2.x; axes[5] = a[3].Vector2.y; axes[6] = a[4].Float; axes[7] = a[5].Float;
                     for (int i = 0; i < buttons.Length; ++i) buttons[i] = a[i + 6].Integer;
-                    return new XRPublishSample(array: axes, buttons: buttons);
-                }, acceptPartialInputs: true);
+                }
+                else axes[0] = axes[1] = axes[4] = 0f;
+
+                if (move != null && move.Held) { axes[0] = move.Value.x; axes[1] = move.Value.y; }
+                if (yaw != null && yaw.Held) axes[4] = yaw.Value.x;
+                return new XRPublishSample(array: axes, buttons: buttons);
+            }, acceptPartialInputs: true, hasExternalInput: move != null || yaw != null);
         }
 
         private static XRPublishRoute HandJoints(XRPublishSource source, string topic, bool left, DdsQosPreset qos)
@@ -280,7 +307,7 @@ namespace UTXR.Publishing
 
         private static XRPublishRoute HandVelocity(XRPublishSource source, string topic, bool left, DdsQosPreset qos) =>
             XRPublishRoute.Create<XRHandJointDataSource.Capture>(source,
-                new XRPublishChannel(topic, DdsMessageType.GeometryTwistStamped, qos, "xr_tracking", true), "Native wrist linear + angular velocity", capture =>
+                new XRPublishChannel(topic, DdsMessageType.GeometryTwistStamped, qos, convertCoordinates: true), "Native wrist linear + angular velocity", capture =>
                 {
                     var frame = left ? capture.Left : capture.Right;
                     return capture.HasFrame && (frame.TrackingState & VelocityBits) == VelocityBits
@@ -294,26 +321,29 @@ namespace UTXR.Publishing
             public XRActionInput[] Inputs { get; }
             private readonly Func<XRActionValue[], XRPublishSample?> _compose;
             private readonly bool _acceptPartialInputs;
+            private readonly bool _hasExternalInput;
 
             public ActionMessage(XRPublishChannel channel, XRActionInput[] inputs, Func<XRActionValue[], XRPublishSample?> compose,
-                bool acceptPartialInputs = false)
+                bool acceptPartialInputs = false, bool hasExternalInput = false)
             {
                 _channel = channel;
                 Inputs = inputs;
                 _compose = compose;
                 _acceptPartialInputs = acceptPartialInputs;
+                _hasExternalInput = hasExternalInput;
             }
 
             public XRPublishRoute Bind(XRPublishSource source)
             {
                 var values = new XRActionValue[Inputs.Length];
-                var descriptions = new string[Inputs.Length];
+                var descriptions = new string[Inputs.Length + (_hasExternalInput ? 1 : 0)];
                 for (int i = 0; i < Inputs.Length; ++i)
                 {
                     var paths = new List<string>();
                     foreach (var binding in Inputs[i].Action.bindings) paths.Add(binding.effectivePath);
                     descriptions[i] = $"{Inputs[i].Action.name} ({Inputs[i].Kind}): {string.Join(", ", paths)}";
                 }
+                if (_hasExternalInput) descriptions[Inputs.Length] = "UI drag sticks";
                 return XRPublishRoute.Create<XRInputActionDataSource.Capture>(source, _channel, string.Join("; ", descriptions), capture =>
                 {
                     bool hasInput = false;
@@ -323,7 +353,7 @@ namespace UTXR.Publishing
                         if (!values[i].Available && !_acceptPartialInputs) return null;
                         hasInput |= values[i].Available;
                     }
-                    return hasInput ? _compose(values) : null;
+                    return hasInput || _hasExternalInput ? _compose(values) : null;
                 });
             }
         }

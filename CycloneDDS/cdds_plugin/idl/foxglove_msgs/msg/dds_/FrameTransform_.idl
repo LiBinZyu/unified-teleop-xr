@@ -1,0 +1,27 @@
+// From foxglove_msgs/msg/FrameTransform.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_FRAMETRANSFORM_
+#define UTXR_IDL_FOXGLOVE_MSGS_FRAMETRANSFORM_
+
+#include "builtin_interfaces/msg/dds_/Time_.idl"
+#include "geometry_msgs/msg/dds_/Quaternion_.idl"
+#include "geometry_msgs/msg/dds_/Vector3_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct FrameTransform_ {
+        builtin_interfaces::msg::dds_::Time_ timestamp;
+
+        string parent_frame_id;
+
+        string child_frame_id;
+
+        geometry_msgs::msg::dds_::Vector3_ translation;
+
+        geometry_msgs::msg::dds_::Quaternion_ rotation;
+      };
+    };
+  };
+};
+
+#endif

@@ -90,7 +90,13 @@ namespace UTXR.UI
             catch (Exception error)
             {
                 _error = error.Message;
-                if (!calledRouter) Logger.LogFile($"[XRPublishingUI] {error}", LogType.Error);
+                if (!calledRouter)
+                {
+                    Logger.LogFile($"[XRPublishingUI] {error}", LogType.Error);
+#if UNITY_EDITOR
+                    Debug.LogWarning($"DDS: {error.GetBaseException().Message}", this);
+#endif
+                }
             }
             finally { Synchronize(); }
         }

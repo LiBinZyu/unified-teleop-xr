@@ -7,6 +7,7 @@
 A DDS publisher can communicate directly with a ROS 2 node using a DDS-based middleware implementation. Both ends must use the same DDS domain ID and compatible topic names, message types, and QoS. For example, the ROS 2 topic `/xr/head/pose` maps to `rt/xr/head/pose` on the DDS wire.
 
 - [Native plugin source](cdds_plugin/) contains the C API, generated IDL descriptors, and CMake targets.
+- [Foxglove scene SDK](cdds_plugin/src/foxglove_scene/) provides C/C++ DDS transport and scene processing. Unity uses it through the CDDS plugin, and C/C++ consumers can build it as a static library.
 - [Unity package](../Assets/CycloneDDS/) contains the managed bindings, examples, and prebuilt libraries.
 - [Eclipse Cyclone DDS](https://github.com/eclipse-cyclonedds/cyclonedds) provides the DDS runtime.
 

@@ -1,0 +1,5 @@
+{
+    "name": "UTXR.Tianji",
+    "rootNamespace": "UTXR.Tianji",
+    "references": ["CycloneDDS.Runtime"]
+}

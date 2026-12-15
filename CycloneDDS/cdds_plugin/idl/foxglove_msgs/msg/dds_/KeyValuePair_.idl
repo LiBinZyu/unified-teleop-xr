@@ -1,0 +1,17 @@
+// From foxglove_msgs/msg/KeyValuePair.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_KEYVALUEPAIR_
+#define UTXR_IDL_FOXGLOVE_MSGS_KEYVALUEPAIR_
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct KeyValuePair_ {
+        string key;
+
+        string value;
+      };
+    };
+  };
+};
+
+#endif

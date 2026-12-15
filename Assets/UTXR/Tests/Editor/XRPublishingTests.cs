@@ -312,7 +312,7 @@ namespace UTXR.Tests.Editor
             {
                 new XRPublishChannel("utxr_publish_test_array", DdsMessageType.StdFloat32MultiArray),
                 new XRPublishChannel("utxr_publish_test_point", DdsMessageType.GeometryPointStamped, convertCoordinates: true),
-                new XRPublishChannel("utxr_publish_test_joy", DdsMessageType.SensorJoy, DdsQosPreset.Default, "xr_tracking"),
+                new XRPublishChannel("utxr_publish_test_joy", DdsMessageType.SensorJoy, DdsQosPreset.Default),
                 new XRPublishChannel("utxr_publish_test_twist", DdsMessageType.GeometryTwistStamped, convertCoordinates: true)
             };
             transport.Open(channels);
@@ -351,7 +351,7 @@ namespace UTXR.Tests.Editor
                 var axes = new float[8]; var buttons = new int[8];
                 Marshal.Copy(joyView.axes.buffer, axes, 0, 8); Marshal.Copy(joyView.buttons.buffer, buttons, 0, 8);
                 Check(joyView.axes.length == 8 && joyView.buttons.length == 8 && axes[7] == .8f && buttons[6] == 1 && buttons[7] == 0, "Standard Joy axes and button arrays survive DDS.");
-                Check(Marshal.PtrToStringUTF8(joyView.frame) == "xr_tracking" && joyView.stamp.sec == 1, "Joy carries its configured header.");
+                Check(Marshal.PtrToStringUTF8(joyView.frame) == "xr_origin" && joyView.stamp.sec == 1, "Joy carries its configured header.");
                 WaitUntil(() => twist.Take(twistSubscriber));
                 var velocity = Marshal.PtrToStructure<GeometryTwistStamped>(twist.Pointer);
                 Check(velocity.twist.linear.x == 3 && velocity.twist.angular.x == 6 && velocity.twist.angular.y == -4, "Linear and angular velocity are converted as vectors.");

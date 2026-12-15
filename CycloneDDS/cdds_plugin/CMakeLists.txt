@@ -14,17 +14,33 @@ endif()
 
 find_package(CycloneDDS REQUIRED)
 
+include(cmake/GenerateFoxgloveIdl.cmake)
+include(src/foxglove_scene/cmake/SceneSources.cmake)
+set(foxglove_generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
+cdds_generate_foxglove_idl("${foxglove_generated}" foxglove_sources foxglove_headers)
+
 include_directories(
     include
     generated
+    "${foxglove_generated}"
 )
 
 file(GLOB_RECURSE GENERATED_SOURCES "generated/*.c")
 
 add_library(cdds_plugin SHARED
     src/cdds_plugin.c
+    src/cdds_runtime.cpp
+    src/foxglove_scene/cdds_scene.cpp
+    ${foxglove_transport_source}
+    ${foxglove_scene_sources}
     ${GENERATED_SOURCES}
+    ${foxglove_sources}
+    ${foxglove_headers}
 )
+find_package(Threads REQUIRED)
+target_compile_features(cdds_plugin PRIVATE cxx_std_17)
+target_include_directories(cdds_plugin PRIVATE src)
+target_link_libraries(cdds_plugin PRIVATE Threads::Threads)
 
 if(WIN32)
     target_link_libraries(cdds_plugin PRIVATE
@@ -41,6 +57,8 @@ if(WIN32)
         cdds_plugin
     )
 elseif(ANDROID)
+    # Windows Ninja can invoke clang++ by its 8.3 name, which loses the C++ driver mode.
+    target_link_options(cdds_plugin PRIVATE --driver-mode=g++)
     target_link_libraries(cdds_plugin PRIVATE
         CycloneDDS::ddsc
         log

@@ -11,6 +11,7 @@
 #endif
 
 #include "dds/dds.h"
+#include "cdds_runtime.h"
 
 // Standard OMG IDL headers for std_msgs
 #include "std_msgs/msg/dds_/Bool_.h"
@@ -57,6 +58,9 @@
 #include "sensor_msgs/msg/dds_/JointState_.h"
 #include "sensor_msgs/msg/dds_/Imu_.h"
 #include "sensor_msgs/msg/dds_/BatteryState_.h"
+
+#include "foxglove_msgs/msg/dds_/FrameTransforms_.h"
+#include "foxglove_msgs/msg/dds_/SceneUpdate_.h"
 
 #define MAX_ENTITIES 128
 
@@ -121,6 +125,9 @@ static const dds_topic_descriptor_t* get_descriptor(dds_msg_type_t type) {
         case DDS_TYPE_SENSOR_MSGS_JOINT_STATE: return &sensor_msgs_msg_dds__JointState__desc;
         case DDS_TYPE_SENSOR_MSGS_IMU: return &sensor_msgs_msg_dds__Imu__desc;
         case DDS_TYPE_SENSOR_MSGS_BATTERY_STATE: return &sensor_msgs_msg_dds__BatteryState__desc;
+
+        case DDS_TYPE_FOXGLOVE_MSGS_SCENE_UPDATE: return &foxglove_msgs_msg_dds__SceneUpdate__desc;
+        case DDS_TYPE_FOXGLOVE_MSGS_FRAME_TRANSFORMS: return &foxglove_msgs_msg_dds__FrameTransforms__desc;
 
         default:
             return NULL;
@@ -223,46 +230,37 @@ CDDS_EXPORT int cdds_init(int domain_id, const char* peer_ip_or_xml) {
 
     memset(g_slots, 0, sizeof(g_slots));
 
-    if (peer_ip_or_xml != NULL && strlen(peer_ip_or_xml) > 0) {
-        char xml_content[1024];
-        if (strstr(peer_ip_or_xml, "<CycloneDDS") != NULL) {
-            snprintf(xml_content, sizeof(xml_content), "%s", peer_ip_or_xml);
+    const char* xml = peer_ip_or_xml;
+    char xml_content[1024];
+    if (xml && *xml && !strstr(xml, "<CycloneDDS")) {
+        char local_ip[64] = {0};
+#if defined(_WIN32)
+        get_matching_local_ip(peer_ip_or_xml, local_ip, sizeof(local_ip));
+#endif
+        if (strlen(local_ip) > 0) {
+            snprintf(xml_content, sizeof(xml_content),
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>"
+                "<CycloneDDS xmlns=\"https://cdds.io/config\">"
+                "<Domain id=\"any\">"
+                "<General>"
+                "<Interfaces><NetworkInterface address=\"%s\" autodetermine=\"false\"/></Interfaces>"
+                "<AllowMulticast>default</AllowMulticast>"
+                "</General>"
+                "<Discovery><Peers><Peer address=\"%s\"/></Peers></Discovery>"
+                "</Domain></CycloneDDS>", local_ip, peer_ip_or_xml);
         } else {
-            char local_ip[64] = {0};
-#if defined(_WIN32)
-            get_matching_local_ip(peer_ip_or_xml, local_ip, sizeof(local_ip));
-#endif
-            if (strlen(local_ip) > 0) {
-                snprintf(xml_content, sizeof(xml_content),
-                    "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>"
-                    "<CycloneDDS xmlns=\"https://cdds.io/config\">"
-                    "<Domain id=\"any\">"
-                    "<General>"
-                    "<Interfaces><NetworkInterface address=\"%s\" autodetermine=\"false\"/></Interfaces>"
-                    "<AllowMulticast>default</AllowMulticast>"
-                    "</General>"
-                    "<Discovery><Peers><Peer address=\"%s\"/></Peers></Discovery>"
-                    "</Domain></CycloneDDS>", local_ip, peer_ip_or_xml);
-            } else {
-                snprintf(xml_content, sizeof(xml_content),
-                    "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>"
-                    "<CycloneDDS xmlns=\"https://cdds.io/config\">"
-                    "<Domain id=\"any\">"
-                    "<General><AllowMulticast>default</AllowMulticast></General>"
-                    "<Discovery><Peers><Peer address=\"%s\"/></Peers></Discovery>"
-                    "</Domain></CycloneDDS>", peer_ip_or_xml);
-            }
+            snprintf(xml_content, sizeof(xml_content),
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>"
+                "<CycloneDDS xmlns=\"https://cdds.io/config\">"
+                "<Domain id=\"any\">"
+                "<General><AllowMulticast>default</AllowMulticast></General>"
+                "<Discovery><Peers><Peer address=\"%s\"/></Peers></Discovery>"
+                "</Domain></CycloneDDS>", peer_ip_or_xml);
         }
-
-#if defined(_WIN32)
-        _putenv_s("CYCLONEDDS_URI", xml_content);
-        SetEnvironmentVariableA("CYCLONEDDS_URI", xml_content);
-#else
-        setenv("CYCLONEDDS_URI", xml_content, 1);
-#endif
+        xml = xml_content;
     }
 
-    g_participant = dds_create_participant((dds_domainid_t)domain_id, NULL, NULL);
+    g_participant = cdds_runtime_start(domain_id, xml);
     if (g_participant < 0) {
         return (int)g_participant;
     }
@@ -283,7 +281,7 @@ CDDS_EXPORT void cdds_shutdown(void) {
     }
 
     if (g_participant > 0) {
-        dds_delete(g_participant);
+        cdds_runtime_stop();
         g_participant = 0;
     }
     g_initialized = false;
@@ -291,6 +289,15 @@ CDDS_EXPORT void cdds_shutdown(void) {
 
 CDDS_EXPORT bool cdds_is_initialized(void) {
     return g_initialized;
+}
+
+static dds_entity_t create_topic(const dds_topic_descriptor_t* desc, const char* name,
+                                dds_msg_type_t type, const dds_qos_t* qos) {
+    // Foxglove SDK endpoints use default topic QoS and set policies on the endpoint.
+    if (type == DDS_TYPE_FOXGLOVE_MSGS_SCENE_UPDATE || type == DDS_TYPE_FOXGLOVE_MSGS_FRAME_TRANSFORMS) {
+        qos = NULL;
+    }
+    return dds_create_topic(g_participant, desc, name, qos, NULL);
 }
 
 CDDS_EXPORT int cdds_create_publisher(const char* topic_name, dds_msg_type_t type, dds_qos_preset_t qos_preset) {
@@ -302,7 +309,7 @@ CDDS_EXPORT int cdds_create_publisher(const char* topic_name, dds_msg_type_t typ
     if (!slot) return -3;
 
     dds_qos_t* qos = create_preset_qos(qos_preset);
-    dds_entity_t topic = dds_create_topic(g_participant, desc, topic_name, qos, NULL);
+    dds_entity_t topic = create_topic(desc, topic_name, type, qos);
     if (topic < 0) {
         dds_delete_qos(qos);
         slot->in_use = false;
@@ -334,7 +341,7 @@ CDDS_EXPORT int cdds_create_subscriber(const char* topic_name, dds_msg_type_t ty
     if (!slot) return -3;
 
     dds_qos_t* qos = create_preset_qos(qos_preset);
-    dds_entity_t topic = dds_create_topic(g_participant, desc, topic_name, qos, NULL);
+    dds_entity_t topic = create_topic(desc, topic_name, type, qos);
     if (topic < 0) {
         dds_delete_qos(qos);
         slot->in_use = false;

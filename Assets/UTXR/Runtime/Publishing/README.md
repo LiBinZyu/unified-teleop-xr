@@ -24,13 +24,13 @@ The router stops publishing when the app pauses, loses focus, or quits, or when 
 Inspector enabled flag or message toggle
     → Configuration.MessagesChanged → Router rebuilds the plan and session
 
-Input Actions / XR Hands / Body
+Input Actions / XR Hands / Body / Goal Pose
     → Capture snapshot → Route builds a sample → Transport → Cyclone DDS → ROS 2
 ```
 
-Each data source updates once per publish cycle. Routes share the captured snapshot. Disabling a message skips writer creation, encoding, and transmission for that message. Data sources only capture what the enabled messages need. With every message disabled, the session skips DDS runtime initialization.
+Each data source updates once per publish cycle. Routes share the captured snapshot. Disabling a message skips writer creation, encoding, and transmission for that message. If a provider is unavailable during startup, DDS logs the source and reason and starts the remaining routes. DDS still starts for scene reception when no writers are available.
 
-Hand and controller publishing are mutually exclusive. Switching modes stops publishing and requires a manual restart. The UI lists all 19 message settings in either mode. Body messages are disabled by default.
+Hand and controller publishing are mutually exclusive. Switching modes stops publishing and requires a manual restart. Body and goal pose messages are available in either mode and disabled by default.
 
 ## Scene and UI setup
 
@@ -42,6 +42,10 @@ Hand and controller publishing are mutually exclusive. Switching modes stops pub
 At runtime the component binds the generated rows. Changes in the Inspector and the UI toggles update the same enabled flags. Regenerate the rows after changing the message definitions in code.
 
 Assign the device state monitor and publish configuration to the router. Assign the router, publishing toggle, destination IP field, and network interface dropdown to the publishing UI. The networking module manages interface selection and the router listens for changes. Only one component can own the DDS runtime in a Unity process. Stop any other DDS sessions before starting this module.
+
+On the 2D map or when 3D-goal mode is armed, press to place the goal, drag to aim, and release to publish one `/xr/goal_pose` (`geometry_msgs/msg/PoseStamped`) in the Scene fixed frame. The Goal Pose message option enables goal publishing. Optional UI drag sticks use the existing `/xr/controller/input` Joy route in either input mode. Move uses axes 0–1 and yaw uses axis 4.
+
+`FoxgloveSceneView.Follow Frame` is optional and only sets the orthographic view center. Leave it empty to center the view on the fixed frame origin. Goal position and heading come from the press and drag in that fixed frame.
 
 ## Message format and tests
 

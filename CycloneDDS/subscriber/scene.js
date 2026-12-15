@@ -162,7 +162,7 @@ export function createScene(viewport, labels, empty, fitButton, axesButton) {
     dirty = false;
     renderer.render(scene, camera);
     for (const { object, anchor, label } of objects.values()) {
-      if (!object.visible || !object.parent.visible) {
+      if (!object.visible) {
         label.hidden = true;
         continue;
       }

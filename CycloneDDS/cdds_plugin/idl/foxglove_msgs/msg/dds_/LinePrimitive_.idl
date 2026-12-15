@@ -1,0 +1,38 @@
+// From foxglove_msgs/msg/LinePrimitive.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_LINEPRIMITIVE_
+#define UTXR_IDL_FOXGLOVE_MSGS_LINEPRIMITIVE_
+
+#include "foxglove_msgs/msg/dds_/Color_.idl"
+#include "geometry_msgs/msg/dds_/Point_.idl"
+#include "geometry_msgs/msg/dds_/Pose_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      module LinePrimitive_Constants {
+        const uint8 LINE_STRIP = 0;
+        const uint8 LINE_LOOP = 1;
+        const uint8 LINE_LIST = 2;
+      };
+      struct LinePrimitive_ {
+        uint8 type;
+
+        geometry_msgs::msg::dds_::Pose_ pose;
+
+        double thickness;
+
+        boolean scale_invariant;
+
+        sequence<geometry_msgs::msg::dds_::Point_> points;
+
+        foxglove_msgs::msg::dds_::Color_ color;
+
+        sequence<foxglove_msgs::msg::dds_::Color_> colors;
+
+        sequence<uint32> indices;
+      };
+    };
+  };
+};
+
+#endif

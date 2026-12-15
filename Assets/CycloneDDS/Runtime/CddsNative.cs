@@ -53,7 +53,11 @@ namespace CycloneDDS
         SensorJoy = 50,
         SensorJointState = 51,
         SensorImu = 52,
-        SensorBatteryState = 53
+        SensorBatteryState = 53,
+
+        // --- foxglove_msgs ---
+        FoxgloveSceneUpdate = 60,
+        FoxgloveFrameTransforms = 61
     }
 
     public enum DdsQosPreset

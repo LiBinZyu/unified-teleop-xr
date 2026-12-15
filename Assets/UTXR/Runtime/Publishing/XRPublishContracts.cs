@@ -11,18 +11,20 @@ namespace UTXR.Publishing
         public string Topic { get; }
         public DdsMessageType Type { get; }
         public DdsQosPreset Qos { get; }
+        private const string OriginFrameId = "xr_origin";
         public string FrameId { get; }
         public bool ConvertCoordinates { get; }
 
         public XRPublishChannel(string topic, DdsMessageType type, DdsQosPreset qos = DdsQosPreset.SensorData,
-            string frameId = "map", bool convertCoordinates = false)
+            bool convertCoordinates = false, string frameId = OriginFrameId)
         {
             if (string.IsNullOrWhiteSpace(topic)) throw new ArgumentException("A DDS topic is required.", nameof(topic));
+            if (string.IsNullOrWhiteSpace(frameId)) throw new ArgumentException("A frame ID is required.", nameof(frameId));
             Topic = topic.Trim();
             Type = type;
             Qos = qos;
-            FrameId = frameId;
             ConvertCoordinates = convertCoordinates;
+            FrameId = frameId;
         }
     }
 
@@ -56,5 +58,6 @@ namespace UTXR.Publishing
     {
         void Open(IReadOnlyList<XRPublishChannel> channels);
         void Write(int channelIndex, XRPublishSample sample, long timestampNs);
+        bool HasReader(int channelIndex) => false;
     }
 }

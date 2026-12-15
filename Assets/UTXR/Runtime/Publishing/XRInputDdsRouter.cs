@@ -9,6 +9,7 @@ namespace UTXR.Publishing
 {
     /// <summary>Selects a plan at Start. Mode changes stop publishing; restarting is always explicit.</summary>
     [DisallowMultipleComponent]
+    [DefaultExecutionOrder(100)]
     public sealed class XRInputDdsRouter : MonoBehaviour
     {
         [SerializeField] private XRGeneralDeviceStateMonitor deviceState;
@@ -29,7 +30,9 @@ namespace UTXR.Publishing
         public XRInputMode? PublishingMode => IsPublishing ? _publishingMode : null;
         public string LastError { get; private set; }
         public int DomainId => domainId;
+        internal XRPublishConfiguration Configuration => configuration;
         public event Action<bool> PublishingChanged;
+        internal bool HasReader(string topic) => _session.HasReader(topic);
 
         private void OnEnable()
         {
@@ -127,7 +130,7 @@ namespace UTXR.Publishing
                     var plan = configuration.CreatePlan(_publishingMode);
                     _session.Stop();
                     _session.Start(plan, new XRCycloneDdsTransport(_activeDomain, _configurationXml));
-                    Logger.LogFile($"[XRInputDdsRouter] Message selection updated: {plan.Routes.Count} active topics.");
+                    Logger.LogFile($"[XRInputDdsRouter] Message selection updated: {plan.Routes.Count} requested topics.");
                 }
                 double now = Time.unscaledTimeAsDouble;
                 if (now < _nextPublishTime) return;
@@ -151,6 +154,9 @@ namespace UTXR.Publishing
         {
             LastError = error.ToString();
             Logger.LogFile($"[XRInputDdsRouter] {LastError}", LogType.Error);
+#if UNITY_EDITOR
+            Debug.LogWarning($"DDS: {error.GetBaseException().Message}", this);
+#endif
         }
 
         private void OnDisable()

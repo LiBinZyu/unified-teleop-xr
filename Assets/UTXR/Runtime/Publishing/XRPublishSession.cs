@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace UTXR.Publishing
 {
@@ -7,8 +8,7 @@ namespace UTXR.Publishing
     public sealed class XRPublishSession : IDisposable
     {
         private readonly List<(string Name, IXRDataCapture Capture)> _captures = new();
-        private IXRDataCapture[] _routeCaptures;
-        private XRPublishPlan _plan;
+        private readonly List<(XRPublishRoute Route, IXRDataCapture Capture)> _routes = new();
         private IXRPublishTransport _transport;
         private bool _executing;
         public bool IsPublishing { get; private set; }
@@ -18,31 +18,41 @@ namespace UTXR.Publishing
             if (IsPublishing || _transport != null || _executing) throw new InvalidOperationException("Stop before starting another session.");
             if (plan == null) throw new ArgumentNullException(nameof(plan));
             _transport = transport ?? throw new ArgumentNullException(nameof(transport));
-            _plan = plan;
             _executing = true;
             try
             {
                 var acquired = new Dictionary<XRPublishSource, IXRDataCapture>();
-                var channels = new XRPublishChannel[plan.Routes.Count];
-                _routeCaptures = new IXRDataCapture[channels.Length];
-                for (int i = 0; i < channels.Length; ++i)
+                var channels = new List<XRPublishChannel>();
+                foreach (var route in plan.Routes)
                 {
-                    var route = plan.Routes[i];
                     if (!acquired.TryGetValue(route.Source, out var capture))
                     {
                         try { capture = route.Source.Open(); }
+                        catch (XRProviderUnavailableException error)
+                        {
+                            Debug.LogError($"DDS skipped provider '{route.Source.Name}': {error.Message}");
+                        }
                         catch (Exception error) { throw new InvalidOperationException($"Acquire source '{route.Source.Name}' failed.", error); }
-                        _captures.Add((route.Source.Name, capture));
                         acquired.Add(route.Source, capture);
+                        if (capture != null) _captures.Add((route.Source.Name, capture));
                     }
-                    channels[i] = route.Channel;
-                    _routeCaptures[i] = capture;
+                    if (capture == null) continue;
+                    channels.Add(route.Channel);
+                    _routes.Add((route, capture));
                 }
-                _transport.Open(Array.AsReadOnly(channels));
+                _transport.Open(channels.AsReadOnly());
                 IsPublishing = true;
             }
             catch (Exception error) { _executing = false; StopAfterFailure(error); throw; }
             finally { _executing = false; }
+        }
+
+        internal bool HasReader(string topic)
+        {
+            if (!IsPublishing) return false;
+            for (int i = 0; i < _routes.Count; i++)
+                if (_routes[i].Route.Channel.Topic == topic) return _transport.HasReader(i);
+            return false;
         }
 
         public void Publish(long timestampNs)
@@ -57,12 +67,12 @@ namespace UTXR.Publishing
                     try { source.Capture.Refresh(); }
                     catch (Exception error) { throw new InvalidOperationException($"Capture source '{source.Name}' failed.", error); }
                 }
-                for (int i = 0; i < _plan.Routes.Count; ++i)
+                for (int i = 0; i < _routes.Count; ++i)
                 {
-                    var route = _plan.Routes[i];
+                    var (route, capture) = _routes[i];
                     try
                     {
-                        var sample = route.Read(_routeCaptures[i]);
+                        var sample = route.Read(capture);
                         if (sample.HasValue) _transport.Write(i, sample.Value, timestampNs);
                     }
                     catch (Exception error) { throw new InvalidOperationException($"Publish '{route.Channel.Topic}' from '{route.Source.Name}' failed. Inputs: {route.Inputs}", error); }
@@ -87,8 +97,7 @@ namespace UTXR.Publishing
                 IsPublishing = false;
                 var transport = _transport;
                 _transport = null;
-                _plan = null;
-                _routeCaptures = null;
+                _routes.Clear();
                 List<Exception> errors = null;
                 // Transport is acquired last: release it before the captures, in reverse acquisition order.
                 try { transport?.Dispose(); }

@@ -11,10 +11,10 @@ EditorBuildSettings:
   - enabled: 0
     path: Assets/Scenes/Main_PICO.unity
     guid: f64914ef91385b747a879604de7c0f27
-  - enabled: 0
+  - enabled: 1
     path: Assets/Scenes/Main_metaxr_bodytracking.unity
     guid: c079c5822bbfe3843831fb9009388b37
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/Main_pico_bodytracking.unity
     guid: f5219c3e17ccd4a4dbd6a285c1d34c6c
   m_configObjects:

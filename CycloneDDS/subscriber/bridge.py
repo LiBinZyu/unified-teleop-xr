@@ -25,14 +25,15 @@ except ImportError:
 ROOT = Path(__file__).resolve().parent
 BUNDLE = ROOT / ".web-build" / "viewer.js"
 
-UINT32, ARRAY, POSE, TWIST, JOY = 14, 17, 29, 33, 50
+UINT32, ARRAY, POSE, TWIST_STAMPED, JOY = 14, 17, 29, 33, 50
 SENSOR_DATA, RELIABLE, TRANSIENT = 0, 1, 2
 BODY_TOPIC = "body/poses"
+GOAL_TOPIC = "goal_pose"
 
 
 def channels():
     yield "head/pose", POSE, SENSOR_DATA
-    yield "head/velocity", TWIST, SENSOR_DATA
+    yield "head/velocity", TWIST_STAMPED, SENSOR_DATA
     yield "head/tracking_state", UINT32, TRANSIENT
     yield "eye/pose", POSE, SENSOR_DATA
     yield "eye/tracking_state", UINT32, TRANSIENT
@@ -43,10 +44,11 @@ def channels():
                 yield f"{label}_pose", POSE, SENSOR_DATA
             else:
                 yield f"{label}_joints", ARRAY, SENSOR_DATA
-            yield f"{label}_velocity", TWIST, SENSOR_DATA
+            yield f"{label}_velocity", TWIST_STAMPED, SENSOR_DATA
             yield f"{label}_tracking_state", UINT32, TRANSIENT
     yield "controller/input", JOY, RELIABLE
     yield BODY_TOPIC, ARRAY, SENSOR_DATA
+    yield GOAL_TOPIC, POSE, RELIABLE
 
 
 class Header(C.Structure):
@@ -194,8 +196,8 @@ class Reader:
         return None
 
     def update(self, now, stale):
-        # Reliable Joy can queue up to ten samples. Bound work per tick and send the latest.
-        for _ in range(12 if self.kind == JOY else 1):
+        # Reliable commands can queue up to ten samples. Bound work and send the latest.
+        for _ in range(12 if self.kind == JOY or self.name == GOAL_TOPIC else 1):
             value = self.take()
             if value is None:
                 break
@@ -203,7 +205,8 @@ class Reader:
             self.last_sample = {"seq": self.serial, "data": value}
             self.received_at = now
         if self.last_sample is not None:
-            if now - self.received_at > stale or not self.native.get_matched_publications(self.handle):
+            expired = self.name != GOAL_TOPIC and now - self.received_at > stale
+            if expired or not self.native.get_matched_publications(self.handle):
                 self.last_sample = None
         return self.last_sample
 

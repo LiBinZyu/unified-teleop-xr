@@ -1,0 +1,27 @@
+// From foxglove_msgs/msg/TriangleListPrimitive.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_TRIANGLELISTPRIMITIVE_
+#define UTXR_IDL_FOXGLOVE_MSGS_TRIANGLELISTPRIMITIVE_
+
+#include "foxglove_msgs/msg/dds_/Color_.idl"
+#include "geometry_msgs/msg/dds_/Point_.idl"
+#include "geometry_msgs/msg/dds_/Pose_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct TriangleListPrimitive_ {
+        geometry_msgs::msg::dds_::Pose_ pose;
+
+        sequence<geometry_msgs::msg::dds_::Point_> points;
+
+        foxglove_msgs::msg::dds_::Color_ color;
+
+        sequence<foxglove_msgs::msg::dds_::Color_> colors;
+
+        sequence<uint32> indices;
+      };
+    };
+  };
+};
+
+#endif

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using CycloneDDS;
+using UnityEngine;
 using UTXR.Publishing;
 
 namespace UTXR.Tests.Editor
@@ -20,9 +21,37 @@ namespace UTXR.Tests.Editor
                 Check(empty.IsPublishing && transport.Writes == 0, "All-off selection remains idle without sampling sources.");
             }
             FixedPlanAndSharedSnapshots();
+            UnavailableProviderDoesNotBlockStartup();
             AcquisitionAndWriteFailures();
             CleanupAndReentrancy();
             return _assertions;
+        }
+
+        private static void UnavailableProviderDoesNotBlockStartup()
+        {
+            var owner = new GameObject("Hand provider test");
+            try
+            {
+                var hand = owner.AddComponent<XRHandJointDataSource>();
+                int attempts = 0;
+                var missing = new XRPublishSource("hands", () => { attempts++; return hand.OpenCapture(null); });
+                var good = new XRPublishSource("available", () => new Capture());
+                using var session = new XRPublishSession();
+                var transport = new Transport();
+                session.Start(new XRPublishPlan(new[] { Route(missing, "left"), Route(good, "head"), Route(missing, "right") }), transport);
+                session.Publish(1);
+                Check(session.IsPublishing && attempts == 1 && transport.Channels.Count == 1 &&
+                    transport.Channels[0].Topic == "head" && transport.Writes == 1 && transport.LastIndex == 0,
+                    "Unavailable provider is attempted once and the remaining route uses its writer index.");
+                session.Stop();
+
+                transport = new Transport();
+                session.Start(new XRPublishPlan(new[] { Route(missing, "left") }), transport);
+                session.Publish(2);
+                Check(session.IsPublishing && transport.Opens == 1 && transport.Channels.Count == 0 && transport.Writes == 0,
+                    "The transport still opens when every selected provider is unavailable.");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(owner); }
         }
 
         private static void FixedPlanAndSharedSnapshots()
@@ -131,16 +160,18 @@ namespace UTXR.Tests.Editor
         private sealed class Transport : IXRPublishTransport
         {
             public int Opens, Writes, Disposes;
+            public int LastIndex;
             public long Timestamp;
+            public IReadOnlyList<XRPublishChannel> Channels;
             public readonly List<float> Values = new();
             public bool FailOpen, FailWrite;
             public Action OnDispose;
             public void Open(IReadOnlyList<XRPublishChannel> channels)
-            { Opens++; if (FailOpen) throw new InvalidOperationException("open"); }
+            { Opens++; Channels = channels; if (FailOpen) throw new InvalidOperationException("open"); }
             public void Write(int index, XRPublishSample sample, long timestampNs)
             {
                 if (FailWrite) throw new InvalidOperationException("write");
-                Writes++; Timestamp = timestampNs; Values.Add(sample.Scalar);
+                Writes++; LastIndex = index; Timestamp = timestampNs; Values.Add(sample.Scalar);
             }
             public void Dispose() { Disposes++; OnDispose?.Invoke(); }
         }

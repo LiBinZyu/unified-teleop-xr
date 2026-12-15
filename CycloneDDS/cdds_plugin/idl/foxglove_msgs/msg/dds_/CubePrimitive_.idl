@@ -1,0 +1,23 @@
+// From foxglove_msgs/msg/CubePrimitive.msg in Foxglove ros-v3.7.0.
+#ifndef UTXR_IDL_FOXGLOVE_MSGS_CUBEPRIMITIVE_
+#define UTXR_IDL_FOXGLOVE_MSGS_CUBEPRIMITIVE_
+
+#include "foxglove_msgs/msg/dds_/Color_.idl"
+#include "geometry_msgs/msg/dds_/Pose_.idl"
+#include "geometry_msgs/msg/dds_/Vector3_.idl"
+
+module foxglove_msgs {
+  module msg {
+    module dds_ {
+      struct CubePrimitive_ {
+        geometry_msgs::msg::dds_::Pose_ pose;
+
+        geometry_msgs::msg::dds_::Vector3_ size;
+
+        foxglove_msgs::msg::dds_::Color_ color;
+      };
+    };
+  };
+};
+
+#endif

@@ -9,6 +9,7 @@ namespace Record3D
     /// </summary>
     public class Record3DCoordinateVisualizer : IDisposable
     {
+        private float _gizmoVisibilityDistance = 3.0f;
         private GameObject _rootObject;
         private GameObject _originObject;
         private GameObject _iphoneObject;
@@ -67,8 +68,10 @@ namespace Record3D
         {
             if (_rootObject == null) return;
             Camera camera = _show3DGizmo ? Camera.main : null;
+
             bool visible = _show3DGizmo && (camera == null ||
-                (camera.transform.position - _originObject.transform.position).sqrMagnitude > 0.5f * 0.5f);
+                                            (camera.transform.position - _originObject.transform.position).sqrMagnitude >
+                                            _gizmoVisibilityDistance * _gizmoVisibilityDistance);
             if (_rootObject.activeSelf != visible)
                 _rootObject.SetActive(visible);
         }
@@ -122,11 +125,6 @@ namespace Record3D
             _iphoneObject.transform.SetParent(_rootObject.transform, false);
             _iphoneObject.transform.localPosition = new Vector3(0, 0, 0.5f);
             _iphoneObject.transform.localRotation = Quaternion.identity;
-
-            // Device Local Axes: Red +X, Green +Y, Blue +Z (pointing forward)
-            CreateAxisBox(_iphoneObject.transform, "Device_X_Red", Vector3.right, 0.15f, 0.006f, _redMaterial);
-            CreateAxisBox(_iphoneObject.transform, "Device_Y_Green", Vector3.up, 0.15f, 0.006f, _greenMaterial);
-            CreateAxisBox(_iphoneObject.transform, "Device_Z_Blue", Vector3.forward, 0.25f, 0.006f, _blueMaterial);
 
             // Stylized iPhone Body (approx iPhone 14/15 Pro: 71.5mm x 147.5mm x 7.85mm)
             var phoneBody = GameObject.CreatePrimitive(PrimitiveType.Cube);

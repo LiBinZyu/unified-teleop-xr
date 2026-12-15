@@ -27,7 +27,6 @@ namespace UTXR.Publishing
         public void Open(IReadOnlyList<XRPublishChannel> channels)
         {
             if (_disposed || _ownsRuntime) throw new InvalidOperationException("This DDS transport cannot be opened again.");
-            if (channels.Count == 0) return; // All message switches off: acquire no DDS runtime or writers.
             if (CddsNative.cdds_is_initialized())
                 throw new InvalidOperationException("Stop the active DDS session before starting this router.");
             Check(CddsNative.cdds_init(_domainId, _configurationXml), "Initialize DDS");
@@ -68,7 +67,7 @@ namespace UTXR.Publishing
                 DdsMessageType.GeometryPoseStamped => CddsNative.cdds_publish_pose_stamped(handle, timestampNs, channel.FrameId, x, y, z, qx, qy, qz, qw),
                 DdsMessageType.GeometryTwist => channel.ConvertCoordinates
                     ? CddsNative.cdds_publish_twist(handle, vector.y, -vector.x, 0, 0, 0, 0)
-                    : CddsNative.cdds_publish_twist(handle, vector.x, vector.y, 0, 0, 0, 0),
+                    : CddsNative.cdds_publish_twist(handle, x, y, z, ax, ay, az),
                 DdsMessageType.GeometryTwistStamped => CddsNative.cdds_publish_twist_stamped(handle, timestampNs, channel.FrameId, x, y, z, ax, ay, az),
                 DdsMessageType.StdUInt32 => CddsNative.cdds_publish_uint32(handle, unchecked((uint)sample.Integer)),
                 DdsMessageType.StdFloat32 => CddsNative.cdds_publish_float(handle, sample.Scalar),
@@ -79,6 +78,9 @@ namespace UTXR.Publishing
             };
             if (result < 0) throw new InvalidOperationException($"Publish '{channel.Topic}' failed: DDS error {result}.");
         }
+
+        public bool HasReader(int channelIndex) =>
+            _ownsRuntime && !_disposed && CddsNative.cdds_get_matched_subscriptions(_writers[channelIndex].Handle) > 0;
 
         private static void Check(int result, string operation)
         {

@@ -1,0 +1,23 @@
+{
+  "name": "utxr-playground",
+  "displayName": "UTXR",
+  "publisher": "utxr",
+  "version": "0.2.7",
+  "private": true,
+  "description": "Live UTXR tracking and Playground feedback, with optional backend recording controls.",
+  "main": "./dist/extension.js",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test",
+    "package": "npm run check && node build.mjs"
+  },
+  "devDependencies": {
+    "@foxglove/extension": "3.7.0",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "typescript": "5.9.3"
+  }
+}
