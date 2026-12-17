@@ -59,7 +59,6 @@ function updateVisuals() {
       ? bodyAvailable || handTopics.some((hand) => joints.some((_, index) => validJoint(latest.get(hand)?.data, index)))
       : hasVisual(kind, sample?.data);
     if (side) available &&= tracking[side];
-    if (kind === "input") available &&= tracking.left || tracking.right;
     const { row, toggle, enabled: preference } = rows.get(topic);
     toggle.disabled = !available;
     toggle.checked = available && preference;
@@ -75,7 +74,7 @@ function updateVisuals() {
     fitted = true;
     fittedBody ||= showingBody;
   }
-  controller.update(latest.get(inputTopic)?.data, enabled.has(inputTopic), tracking);
+  controller.update(latest.get(inputTopic)?.data, enabled.has(inputTopic));
 }
 
 function ingest(streams) {

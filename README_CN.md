@@ -4,13 +4,9 @@
 
 **让你的 XR 头显成为运动输入设备。**
 
-使用预编译应用，通过 CycloneDDS 将 Meta Quest 和 PICO 的头部、眼动、手部和手柄追踪数据直接传输到 ROS 2。
+使用预编译应用，通过 CycloneDDS 将 XR 设备的身体、视线、手部和手柄追踪数据，以及导航意图直接传输到 ROS 2。
 
 <kbd>OpenXR</kbd> <kbd>CycloneDDS</kbd> <kbd>ROS 2</kbd> <kbd>Unity</kbd>
-
-<div align="center">
-  <img src="./doc/UTXR.jpg" style="width:100%; max-width:800px; border-radius: 16px; border: 1px solid #E4E4E8;">
-</div>
 
 <p>
   <a href="#quick-start">快速开始 ↗</a> ·
@@ -20,9 +16,15 @@
   <a href="#supported-devices">支持设备 ↗</a> ·
   <a href="./README.md">English ↗</a>
 </p>
-</div>
 
-> XR → CycloneDDS → ROS 2 链路已使用基于 CycloneDDS 的 ROS 2 接收端验证。长期为 Meta Quest 和 PICO 发布可独立运行的稳定版 APK。UTXR（Unified Teleop XR）是开源 Unity 工具包，只需简单配置，即可通过 OpenXR 和 CycloneDDS 向 ROS 2 传输位姿、速度和交互数据。它已用于机器人遥操作、机械臂操作、远程协助、人机交互（HRI）研究、第一视角数据采集和深度学习工作流。
+<p>
+  <a href="https://youtu.be/_4wzi24Caq0?si=UywEoJtzS-nXOPuz"><img src="./doc/youtube_preview.jpg" width="46%" alt="UTXR 演示视频"></a>
+  <img src="./doc/UTXR.jpg" width="52%" alt="Unified Teleop XR">
+</p>
+
+左图演示 UTXR 通过 Foxglove Scene API 与 MuJoCo 场景实时交互。右图展示使用 XR 手柄、手部追踪和空间视频进行机器人遥操作。
+
+</div>
 
 <a id="quick-start"></a>
 ## 快速开始
@@ -67,6 +69,8 @@ ros2 topic echo /xr/head/pose
 - `geometry_msgs`
 - `sensor_msgs`
 - `std_msgs`
+
+XR → CycloneDDS → ROS 2 链路已使用基于 CycloneDDS 的 ROS 2 接收端验证。本项目提供 Meta Quest 和 PICO 的 APK。UTXR（Unified Teleop XR）是开源 Unity 工具包，通过 OpenXR 和 CycloneDDS 向 ROS 2 传输位姿、速度和交互数据，已用于机器人遥操作、机械臂操作、远程协助、人机交互研究、第一视角数据采集和深度学习。
 
 <a id="architecture"></a>
 ## 工作原理
@@ -117,7 +121,9 @@ ros2 topic echo /xr/head/pose
 </details>
 
 <details>
-<summary><b>手柄输入 Joy（仅 Controller 模式）</b></summary>
+<summary><b>手柄 Joy 与虚拟游戏手柄</b></summary>
+
+Controller 模式下的实体手柄和 Hand 模式下可选的虚拟游戏手柄共用同一话题。虚拟游戏手柄使用轴 0–1、轴 4–5 和按键 0–3。
 
 <pre>
 /xr/controller/input                          sensor_msgs/msg/Joy
@@ -164,21 +170,21 @@ ros2 topic echo /xr/head/pose
 每只手 208 个 float32，只包含 26 个关节记录。以下为左手，右手将 `left` 换为 `right`。
 
 <pre>
-/xr/left/hand_joints/data[0]                      Wrist 追踪状态
-/xr/left/hand_joints/data[1]                      Wrist 位置 x
-/xr/left/hand_joints/data[2]                      Wrist 位置 y
-/xr/left/hand_joints/data[3]                      Wrist 位置 z
-/xr/left/hand_joints/data[4]                      Wrist 旋转 qx
-/xr/left/hand_joints/data[5]                      Wrist 旋转 qy
-/xr/left/hand_joints/data[6]                      Wrist 旋转 qz
-/xr/left/hand_joints/data[7]                      Wrist 旋转 qw
+/xr/left/hand_joints/data[0]                      手掌追踪状态
+/xr/left/hand_joints/data[1]                      手掌位置 x
+/xr/left/hand_joints/data[2]                      手掌位置 y
+/xr/left/hand_joints/data[3]                      手掌位置 z
+/xr/left/hand_joints/data[4]                      手掌旋转 qx
+/xr/left/hand_joints/data[5]                      手掌旋转 qy
+/xr/left/hand_joints/data[6]                      手掌旋转 qz
+/xr/left/hand_joints/data[7]                      手掌旋转 qw
 </pre>
 
-每个关节占 8 个值：`追踪状态、x、y、z、qx、qy、qz、qw`。第 i 个关节从 `data[8*i]` 开始。
+每个关节占 8 个值，依次为 `追踪状态、x、y、z、qx、qy、qz、qw`。关节按 [OpenXR 顺序](https://registry.khronos.org/OpenXR/specs/1.0/man/html/XrHandJointEXT.html) 排列，第 `i` 个关节从 `data[8*i]` 开始。
 
 <pre>
-i = 0                                            Wrist
-i = 1                                            Palm
+i = 0                                            Palm
+i = 1                                            Wrist
 i = 2…5                                          Thumb
 i = 6…10                                         Index
 i = 11…15                                        Middle
@@ -213,9 +219,20 @@ i = 21…25                                        Little
 </details>
 
 <details>
+<summary><b>目标位姿（Goal Pose）</b></summary>
+
+<pre>
+/xr/goal_pose                                 geometry_msgs/msg/PoseStamped
+</pre>
+
+在 2D 地图上按下以放置目标，拖动以指定朝向，松开后在场景的固定坐标系中发布目标位姿。默认坐标系为 `world`。
+
+</details>
+
+<details>
 <summary>其它说明</summary>
 
-带 Header 的消息使用 `frame_id = xr_tracking`。坐标转换为 X 轴朝前、Y 轴朝左、Z 轴朝上，位置单位为米。
+带消息头的追踪消息使用 `frame_id = xr_tracking`。坐标转换为 X 轴朝前、Y 轴朝左、Z 轴朝上，位置单位为米。
 
 `tracking_state.data` 是 Unity `InputTrackingState` 位掩码：位置 `1`、旋转 `2`、线速度 `4`、角速度 `8`、线加速度 `16`、角加速度 `32`。位姿需位置和旋转均有效，速度需线速度和角速度均有效。输入不可用时对应消息会跳过。
 
@@ -232,6 +249,17 @@ QoS：位姿、速度和关节数组为 BestEffort / Volatile / KeepLast(1)；�
 上图展示了 [XR Subscriber](./CycloneDDS/subscriber/) 接收 UTXR 的 DDS 消息时的界面。这个调试工具通过 C 插件订阅消息。
 
 **手柄模式与手部追踪模式互斥。** 两种模式共用头部和眼动话题。切换模式会停止发布，需手动重新开启。
+
+### 场景 API
+
+开启 **数据发布（Data Publish）** 后，UTXR 通过 CycloneDDS 直接订阅后端发布的 ROS 2 兼容消息 `foxglove_msgs`，在头显的 3D 视图和 2D 地图中渲染场景。默认固定坐标系为 `world`。
+
+| 默认订阅的 DDS 话题 | ROS 2 话题 | ROS 2 消息类型 | 用途 |
+| --- | --- | --- | --- |
+| `rt/foxglove/scene` | `/foxglove/scene` | `foxglove_msgs/msg/SceneUpdate` | 按 ID 添加、替换或删除场景实体 |
+| `rt/foxglove/frame_transforms` | `/foxglove/frame_transforms` | `foxglove_msgs/msg/FrameTransforms` | 将实体坐标系转换到 `world` |
+
+Foxglove 官方文档 · [SceneUpdate](https://docs.foxglove.dev/docs/sdk/schemas/scene-update) · [FrameTransforms](https://docs.foxglove.dev/docs/sdk/schemas/frame-transforms)
 
 ### 安全模式
 

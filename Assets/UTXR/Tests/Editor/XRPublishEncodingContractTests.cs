@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using UnityEngine;
+using UnityEngine.XR.Hands;
 using UTXR.Publishing;
 
 namespace UTXR.Tests.Editor
@@ -19,22 +20,32 @@ namespace UTXR.Tests.Editor
             var states = Field<int[]>(hand, "States");
             var valid = Field<bool[]>(hand, "PoseValid");
             Set(hand, "TrackingState", 15);
-            states[0] = 129; valid[0] = true;
-            poses[0] = new Pose(new Vector3(1, 2, 3), new Quaternion(0, 0, 0, 1));
+            int palm = XRHandJointID.Palm.ToIndex();
+            int wrist = XRHandJointID.Wrist.ToIndex();
+            states[palm] = 129; valid[palm] = true;
+            states[wrist] = 2; valid[wrist] = true;
+            poses[palm] = new Pose(new Vector3(1, 2, 3), Quaternion.identity);
+            poses[wrist] = new Pose(new Vector3(4, 5, 6), Quaternion.identity);
+            for (int i = 2; i < XRHandFrame.JointCount; ++i) states[i] = i + 16;
             var buffer = new float[208];
             for (int i = 0; i < buffer.Length; ++i) buffer[i] = 77;
             encoding.GetMethod("Hand").Invoke(null, new object[] { hand, buffer });
             Check(buffer.Length == 208 && buffer[0] == 129);
             Check(buffer[1] == 3 && buffer[2] == -1 && buffer[3] == 2 && buffer[7] == 1);
-            for (int i = 8; i < buffer.Length; ++i) Check(buffer[i] == 0);
+            Check(buffer[8] == 2 && buffer[9] == 6 && buffer[10] == -4 && buffer[11] == 5 && buffer[15] == 1);
+            for (int i = 2; i < XRHandFrame.JointCount; ++i)
+            {
+                Check(buffer[i * 8] == i + 16);
+                for (int field = 1; field < 8; ++field) Check(buffer[i * 8 + field] == 0);
+            }
             // Encoding must not mutate raw measurements.
-            Check(poses[0].position.x == 1 && poses[0].position.y == 2 && poses[0].position.z == 3);
+            Check(poses[palm].position == new Vector3(1, 2, 3) && poses[wrist].position == new Vector3(4, 5, 6));
             typeof(XRHandFrame).GetMethod("Clear", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hand, null);
             encoding.GetMethod("Hand").Invoke(null, new object[] { hand, buffer });
             for (int i = 0; i < buffer.Length; ++i) Check(buffer[i] == 0);
 
-            states[0] = 1; valid[0] = true;
-            poses[0] = new Pose(new Vector3(float.NaN, 0, 0), new Quaternion(0, 0, 0, 1));
+            states[palm] = 1; valid[palm] = true;
+            poses[palm] = new Pose(new Vector3(float.NaN, 0, 0), Quaternion.identity);
             bool rejected = false;
             try { encoding.GetMethod("Hand").Invoke(null, new object[] { hand, buffer }); }
             catch (TargetInvocationException error) when (error.InnerException is InvalidOperationException) { rejected = true; }

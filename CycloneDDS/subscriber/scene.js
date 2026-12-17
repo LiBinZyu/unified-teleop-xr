@@ -9,7 +9,7 @@ import leftFBX from "./assets/LeftHand.fbx";
 import rightFBX from "./assets/RightHand.fbx";
 import { createBodyView } from "./body.js";
 import { applyHandShader, loadFingerMask } from "./hand-shader.js";
-import { bodyTopic, handTopics, joints, readRosPose, validJoint, visuals } from "./protocol.js";
+import { bodyTopic, handTopics, handWristIndex, joints, readRosPose, validJoint, visuals } from "./protocol.js";
 
 const axes = [
   { dir: new Vector3(0, 0, -1), color: "#ff756d" },
@@ -19,6 +19,8 @@ const axes = [
 const labelOffset = new Vector3(0, 0.07, 0);
 const origin = new Vector3();
 const fbxToJoint = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
+// Update the FBX wrist before its children, regardless of the wire order.
+const handBoneUpdateOrder = [handWristIndex, ...joints.map((_, index) => index).filter((index) => index !== handWristIndex)];
 
 function createHand(side, fingerMask) {
   const left = side === "left";
@@ -33,7 +35,7 @@ function createHand(side, fingerMask) {
     if (!bone?.isBone) throw new Error(`FBX missing ${prefix + name}`);
     return { bone, position: bone.position.clone(), rotation: bone.quaternion.clone() };
   });
-  const wrist = bones[0].bone;
+  const wrist = bones[handWristIndex].bone;
   applyHandShader(object, wrist, fingerMask);
   const position = new Vector3();
   const orientation = new Quaternion();
@@ -42,7 +44,8 @@ function createHand(side, fingerMask) {
   return {
     object, wrist,
     update(data) {
-      for (const [index, entry] of bones.entries()) {
+      for (const index of handBoneUpdateOrder) {
+        const entry = bones[index];
         const { bone } = entry;
         if (validJoint(data, index)) {
           readRosPose(data, index * 8 + 1, position, orientation);

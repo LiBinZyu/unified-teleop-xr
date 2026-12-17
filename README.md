@@ -4,13 +4,9 @@
 
 **Turn your XR headset into a motion input device.**
 
-Stream head, eye, hand, and controller tracking data from Meta Quest and PICO directly to ROS 2 over CycloneDDS using the prebuilt app.
+Stream body, gaze, hand, and controller tracking data, navigation intent from XR device directly to ROS 2 over CycloneDDS using the prebuilt app.
 
 <kbd>OpenXR</kbd> <kbd>CycloneDDS</kbd> <kbd>ROS 2</kbd> <kbd>Unity</kbd>
-
-<div align="center">
-  <img src="./doc/UTXR.jpg" style="width:100%; max-width:800px; border-radius: 16px; border: 1px solid #E4E4E8;">
-</div>
 
 <p>
   <a href="#quick-start">Quick Start ↗</a> ·
@@ -20,9 +16,15 @@ Stream head, eye, hand, and controller tracking data from Meta Quest and PICO di
   <a href="#supported-devices">Devices ↗</a> ·
   <a href="./README_CN.md">中文 ↗</a>
 </p>
-</div>
 
-> The XR → CycloneDDS → ROS 2 path has been validated with a CycloneDDS-based ROS 2 receiver. Releases Meta Quest and PICO application. UTXR (Unified Teleop XR) is an open-source Unity toolkit that enables developers to stream tracked motion data to ROS2 systems with minimal setup. It streams pose, velocity, and interaction data using OpenXR and CycloneDDS. It has been used for robot teleoperation, robotic-arm manipulation, remote assistance, HRI research, egocentric data collection, and deep-learning workflows.
+<p>
+  <a href="https://youtu.be/_4wzi24Caq0?si=UywEoJtzS-nXOPuz"><img src="./doc/youtube_preview.jpg" width="46%" alt="UTXR demo video"></a>
+  <img src="./doc/UTXR.jpg" width="52%" alt="Unified Teleop XR">
+</p>
+
+On the left, UTXR interacts with a MuJoCo scene in real time using the Foxglove Scene API. On the right, robot teleoperation with XR controllers, hand tracking, and spatial video.
+
+</div>
 
 <a id="quick-start"></a>
 ## Quick Start
@@ -68,6 +70,8 @@ No Unity editor, ROS–TCP bridge, or custom ROS 2 packages required. The receiv
 - `geometry_msgs`
 - `sensor_msgs`
 - `std_msgs`
+
+The XR → CycloneDDS → ROS 2 path has been validated with a CycloneDDS-based ROS 2 receiver. Releases Meta Quest and PICO application. UTXR (Unified Teleop XR) is an open-source Unity toolkit that enables developers to stream tracked motion data to ROS2 systems with minimal setup. It streams pose, velocity, and interaction data using OpenXR and CycloneDDS. It has been used for robot teleoperation, robotic-arm manipulation, remote assistance, HRI research, egocentric data collection, and deep-learning workflows.
 
 <a id="architecture"></a>
 ## How It Works
@@ -117,11 +121,14 @@ A robot, ROS 2 node, simulator, or native DDS application on the same network ca
 </details>
 
 <details>
-<summary><b>Controller Joy (Controller Mode Only)</b></summary>
+<summary><b>Controller Joy and Virtual Gamepad</b></summary>
 
 <pre>
 /xr/controller/input                          sensor_msgs/msg/Joy
 </pre>
+
+![](./doc/handgamepad.png)
+
 `axes`: 8 float32 values.
 <pre>
 /xr/controller/input/axes[0]                  Left stick X
@@ -161,21 +168,21 @@ A robot, ROS 2 node, simulator, or native DDS application on the same network ca
 208 float32 values per hand: 26 joint records only. Left hand shown; replace `left` with `right` for the right hand.
 
 <pre>
-/xr/left/hand_joints/data[0]                      Wrist tracking state
-/xr/left/hand_joints/data[1]                      Wrist position x
-/xr/left/hand_joints/data[2]                      Wrist position y
-/xr/left/hand_joints/data[3]                      Wrist position z
-/xr/left/hand_joints/data[4]                      Wrist orientation qx
-/xr/left/hand_joints/data[5]                      Wrist orientation qy
-/xr/left/hand_joints/data[6]                      Wrist orientation qz
-/xr/left/hand_joints/data[7]                      Wrist orientation qw
+/xr/left/hand_joints/data[0]                      Palm tracking state
+/xr/left/hand_joints/data[1]                      Palm position x
+/xr/left/hand_joints/data[2]                      Palm position y
+/xr/left/hand_joints/data[3]                      Palm position z
+/xr/left/hand_joints/data[4]                      Palm orientation qx
+/xr/left/hand_joints/data[5]                      Palm orientation qy
+/xr/left/hand_joints/data[6]                      Palm orientation qz
+/xr/left/hand_joints/data[7]                      Palm orientation qw
 </pre>
 
-Each joint uses 8 values: `tracking state, x, y, z, qx, qy, qz, qw`. Joint i starts at `data[8*i]`.
+Each joint uses 8 values: `tracking state, x, y, z, qx, qy, qz, qw`. Joint i starts at `data[8*i]` in [OpenXR joint order](https://registry.khronos.org/OpenXR/specs/1.0/man/html/XrHandJointEXT.html).
 
 <pre>
-i = 0                                            Wrist
-i = 1                                            Palm
+i = 0                                            Palm
+i = 1                                            Wrist
 i = 2…5                                          Thumb
 i = 6…10                                         Index
 i = 11…15                                        Middle
@@ -210,9 +217,20 @@ Whole-hand flags are sent separately in `hand_tracking_state/data`. Linear and a
 </details>
 
 <details>
+<summary><b>Goal Pose</b></summary>
+
+<pre>
+/xr/goal_pose                                 geometry_msgs/msg/PoseStamped
+</pre>
+
+ On the 2D map, press to place the goal, drag to aim, and release to publish in the scene's fixed frame (`world` by default).
+
+</details>
+
+<details>
 <summary>Other details</summary>
 
-Messages with a Header use `frame_id = xr_tracking`. Coordinates are converted to X-forward, Y-left, Z-up; positions are in meters.
+Tracking messages with a header use `frame_id = xr_tracking`. Coordinates are converted to X-forward, Y-left, Z-up; positions are in meters.
 
 `tracking_state.data` retains Unity's `InputTrackingState` bits: position `1`, rotation `2`, linear velocity `4`, angular velocity `8`, linear acceleration `16`, angular acceleration `32`. Pose requires both position and rotation; velocity requires both linear and angular velocity. Messages with unavailable inputs are skipped.
 
@@ -228,6 +246,17 @@ QoS: poses, velocities and joint arrays use BestEffort / Volatile / KeepLast(1);
 The two figures show the [XR Subscriber](./CycloneDDS/subscriber/) interface when receiving dds messages from UTXR. This tool is made to debug and implemented a custom method to subscribe via c-plugin.
 
 **Controller and Hand tracking are mutually exclusive.** Head and eye topics are shared. Changing mode stops publishing; restart manually.
+
+### Scene API
+
+UTXR then subscribes directly to the backend's ROS 2-compatible `foxglove_msgs` over CycloneDDS and renders the scene in the headset's 3D view and 2D map. The default fixed frame is `world`.
+
+| Default DDS subscription | ROS 2 topic | ROS 2 message type | Purpose |
+| --- | --- | --- | --- |
+| `rt/foxglove/scene` | `/foxglove/scene` | `foxglove_msgs/msg/SceneUpdate` | Add, replace, or delete entities by ID |
+| `rt/foxglove/frame_transforms` | `/foxglove/frame_transforms` | `foxglove_msgs/msg/FrameTransforms` | Resolve entity frames into `world` |
+
+Foxglove docs · [SceneUpdate](https://docs.foxglove.dev/docs/sdk/schemas/scene-update) · [FrameTransforms](https://docs.foxglove.dev/docs/sdk/schemas/frame-transforms)
 
 ### Safeguard Mode
 

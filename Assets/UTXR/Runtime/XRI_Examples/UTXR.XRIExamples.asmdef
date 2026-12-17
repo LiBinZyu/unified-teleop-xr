@@ -1,0 +1,6 @@
+{
+    "name": "UTXR.XRIExamples",
+    "references": [
+        "Unity.XR.Interaction.Toolkit"
+    ]
+}

@@ -1,6 +1,7 @@
 using System;
 using CycloneDDS;
 using UnityEngine;
+using UnityEngine.XR.Hands;
 using UTXR.Devices;
 
 namespace UTXR.Publishing
@@ -15,9 +16,16 @@ namespace UTXR.Publishing
             Array.Clear(buffer, 0, buffer.Length);
             for (int i = 0; i < XRHandFrame.JointCount; ++i)
             {
+                // OpenXR puts Palm before Wrist. Unity XR Hands uses the same finger order.
+                int source = i switch
+                {
+                    0 => XRHandJointID.Palm.ToIndex(),
+                    1 => XRHandJointID.Wrist.ToIndex(),
+                    _ => i
+                };
                 int offset = i * 8;
-                buffer[offset] = frame.States[i];
-                if (frame.PoseValid[i]) Pose(frame.Poses[i], buffer, offset + 1);
+                buffer[offset] = frame.States[source];
+                if (frame.PoseValid[source]) Pose(frame.Poses[source], buffer, offset + 1);
             }
         }
 

@@ -40,6 +40,7 @@ namespace UTXR.Devices
         [Tooltip("Optional interaction roots controlled exclusively by this monitor. Empty means state monitoring only.")]
         [SerializeField] private GameObject[] controllerInteractionRoots = Array.Empty<GameObject>();
         [SerializeField] private GameObject[] handInteractionRoots = Array.Empty<GameObject>();
+        [SerializeField] private HandGamepad handGamepad;
 
         [Header("Swing Detection")]
         [Tooltip("Position change per second (m/s) required to trigger a swing. Must fall below this threshold before another swing.")]
@@ -130,6 +131,7 @@ namespace UTXR.Devices
                 _session.TrackingChanged -= HandleStateChanged;
                 _session = null;
                 _inactiveStatus = DisabledStatus;
+                if (handGamepad != null) handGamepad.SetHandMode(false);
                 SetRootsActive(controllerInteractionRoots, false);
                 SetRootsActive(handInteractionRoots, false);
             }
@@ -284,6 +286,7 @@ namespace UTXR.Devices
         }
         private void ApplyInteractionMode(XRInputMode mode)
         {
+            if (handGamepad != null) handGamepad.SetHandMode(mode == XRInputMode.Hand);
             SetRootsActive(controllerInteractionRoots, false);
             SetRootsActive(handInteractionRoots, false);
             SetRootsActive(mode == XRInputMode.Controller ? controllerInteractionRoots : handInteractionRoots, true);

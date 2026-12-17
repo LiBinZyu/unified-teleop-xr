@@ -54,11 +54,10 @@ export function createController(select, image, layer) {
     artwork.addEventListener(type, (event) => event.preventDefault());
   }
   let marks, data, enabled;
-  let tracking = { left: false, right: false };
 
   function draw() {
     for (const [i, item] of controls.entries()) {
-      const values = controlValues(enabled && tracking[item.side] ? data : null, item);
+      const values = controlValues(enabled ? data : null, item);
       const text = values.map((value) => format(value, item.key));
       const shown = values.some(Number.isFinite);
       const mark = marks[i];
@@ -86,11 +85,10 @@ export function createController(select, image, layer) {
   select.addEventListener("change", setDevice);
   setDevice();
   return {
-    update(next, visible, nextTracking) {
-      if (data === next && enabled === visible && tracking.left === nextTracking.left && tracking.right === nextTracking.right) return;
+    update(next, visible) {
+      if (data === next && enabled === visible) return;
       data = next;
       enabled = visible;
-      tracking = nextTracking;
       draw();
     },
   };

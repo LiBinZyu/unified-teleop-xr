@@ -16,10 +16,11 @@ export const handTopics = visuals.filter(({ kind }) => kind === "hand").map(({ t
 const fingers = ["Index", "Middle", "Ring", "Little"];
 const segments = ["Metacarpal", "Proximal", "Intermediate", "Distal", "Tip"];
 export const joints = [
-  "Wrist", "Palm",
+  "Palm", "Wrist",
   ...segments.filter((segment) => segment !== "Intermediate").map((segment) => "Thumb" + segment),
   ...fingers.flatMap((finger) => segments.map((segment) => finger + segment)),
 ];
+export const handWristIndex = joints.indexOf("Wrist");
 
 // Wire order from BodyDataProvider_Spec.md. The SMPL FBX uses the same names.
 export const bodyJoints = [
@@ -125,7 +126,7 @@ export function readRosPose(data, offset, position, orientation) {
 
 export function hasVisual(kind, data) {
   if (kind === "pose") return validPose(data);
-  if (kind === "hand") return validJoint(data, 0);
+  if (kind === "hand") return validJoint(data, handWristIndex);
   if (kind === "body") return bodyJoints.some((_, index) => validBodyJoint(data, index));
   return controls.some((control) => controlValues(data, control).some(Number.isFinite));
 }

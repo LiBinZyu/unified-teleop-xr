@@ -13,17 +13,21 @@ test("a Joy field at zero or below is available and both stick axes keep their w
 
 test("a 26-joint hand requires a valid wrist and masks invalid joint coordinates", () => {
   assert.equal(joints.length, 26);
+  assert.deepEqual(joints.slice(0, 3), ["Palm", "Wrist", "ThumbMetacarpal"]);
   const frame = Array(208).fill(0);
-  frame[0] = 2;
-  frame[7] = 1;
+  frame.splice(8, 8, 2, 0.25, 0, 0, 0, 0, 0, 1);
   assert.equal(hasVisual("hand", frame), true);
-  assert.equal(validJoint(frame, 1), false);
+  assert.equal(validJoint(frame, 0), false);
   const fields = fieldsFor("left/hand_joints");
-  assert.equal(valueOf(frame, fields[1]), 0);
-  assert.equal(valueOf(frame, fields[8]), 0);
-  assert.equal(valueOf(frame, fields[9]), undefined);
+  assert.equal(fields[0].label, "Palm.state");
+  assert.equal(fields[8].label, "Wrist.state");
+  assert.equal(valueOf(frame, fields[1]), undefined);
+  assert.equal(valueOf(frame, fields[8]), 2);
+  assert.equal(valueOf(frame, fields[9]), 0.25);
   assert.equal(hasVisual("hand", frame.slice(0, -1)), false);
-  frame[0] = 0;
+  frame.splice(0, 8, 2, 0.5, 0, 0, 0, 0, 0, 1);
+  frame[8] = 0;
+  assert.equal(valueOf(frame, fields[1]), 0.5);
   assert.equal(hasVisual("hand", frame), false);
 });
 

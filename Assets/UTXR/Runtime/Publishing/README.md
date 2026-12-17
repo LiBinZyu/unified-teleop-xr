@@ -43,7 +43,9 @@ At runtime the component binds the generated rows. Changes in the Inspector and 
 
 Assign the device state monitor and publish configuration to the router. Assign the router, publishing toggle, destination IP field, and network interface dropdown to the publishing UI. The networking module manages interface selection and the router listens for changes. Only one component can own the DDS runtime in a Unity process. Stop any other DDS sessions before starting this module.
 
-On the 2D map or when 3D-goal mode is armed, press to place the goal, drag to aim, and release to publish one `/xr/goal_pose` (`geometry_msgs/msg/PoseStamped`) in the Scene fixed frame. The Goal Pose message option enables goal publishing. Optional UI drag sticks use the existing `/xr/controller/input` Joy route in either input mode. Move uses axes 0–1 and yaw uses axis 4.
+On the 2D map or when 3D-goal mode is armed, press to place the goal, drag to aim, and release to publish one `/xr/goal_pose` (`geometry_msgs/msg/PoseStamped`) in the Scene fixed frame. The Goal Pose message option enables goal publishing.
+
+Controller mode reads the physical controllers. Hand mode reads the optional `HandGamepad` on the same `/xr/controller/input` Joy route. Move uses axes 0–1, Yaw uses axes 4–5, and X, Y, A, B use buttons 0–3 in that order.
 
 `FoxgloveSceneView.Follow Frame` is optional and only sets the orthographic view center. Leave it empty to center the view on the fixed frame origin. Goal position and heading come from the press and drag in that fixed frame.
 

@@ -4,7 +4,6 @@ using CycloneDDS;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UTXR.Devices;
-using UTXR.UI;
 
 namespace UTXR.Publishing
 {
@@ -49,10 +48,9 @@ namespace UTXR.Publishing
         public MessageOption bodyPosesMessage = new() { enabled = false };
         public MessageOption goalPoseMessage = new() { enabled = false };
         public event Action MessagesChanged;
-        [SerializeField] private UIDragStick moveStick;
-        [SerializeField] private UIDragStick yawStick;
+        [SerializeField] private HandGamepad handGamepad;
         internal bool HasManualStickInput => controllerInputMessage.enabled &&
-            ((moveStick != null && moveStick.Held) || (yawStick != null && yawStick.Held));
+            handGamepad != null && handGamepad.HasHeldStick;
         private volatile bool _settingsDirty;
         private ulong _lastSelection;
         private IReadOnlyList<MessageEntry> _messages;
@@ -157,7 +155,7 @@ namespace UTXR.Publishing
             var messages = new List<ActionMessage>(BuildCommon());
             bool controllerMode = mode == XRInputMode.Controller;
             if (controllerMode) messages.AddRange(BuildControllers());
-            if (controllerInputMessage.enabled && (controllerMode || moveStick != null || yawStick != null))
+            if (controllerInputMessage.enabled && (controllerMode || handGamepad != null))
                 messages.Add(ControllerInputs(controllerMode));
             var inputs = new List<XRActionInput>();
             foreach (var message in messages) inputs.AddRange(message.Inputs);
@@ -269,8 +267,7 @@ namespace UTXR.Publishing
         {
             var axes = new float[8];
             var buttons = new int[6];
-            var move = moveStick;
-            var yaw = yawStick;
+            var gamepad = handGamepad;
             var inputs = controllerMode
                 ? new[] { Input(leftThumbstick, XRActionValueKind.Vector2), Input(leftTrigger, XRActionValueKind.Float), Input(leftGrip, XRActionValueKind.Float),
                     Input(rightThumbstick, XRActionValueKind.Vector2), Input(rightTrigger, XRActionValueKind.Float), Input(rightGrip, XRActionValueKind.Float),
@@ -285,12 +282,19 @@ namespace UTXR.Publishing
                     axes[4] = a[3].Vector2.x; axes[5] = a[3].Vector2.y; axes[6] = a[4].Float; axes[7] = a[5].Float;
                     for (int i = 0; i < buttons.Length; ++i) buttons[i] = a[i + 6].Integer;
                 }
-                else axes[0] = axes[1] = axes[4] = 0f;
+                else
+                {
+                    var hand = gamepad != null ? gamepad.Read() : default;
+                    axes[0] = hand.Move.x; axes[1] = hand.Move.y;
+                    axes[4] = hand.Yaw.x; axes[5] = hand.Yaw.y;
+                    buttons[0] = hand.X ? 1 : 0;
+                    buttons[1] = hand.Y ? 1 : 0;
+                    buttons[2] = hand.A ? 1 : 0;
+                    buttons[3] = hand.B ? 1 : 0;
+                }
 
-                if (move != null && move.Held) { axes[0] = move.Value.x; axes[1] = move.Value.y; }
-                if (yaw != null && yaw.Held) axes[4] = yaw.Value.x;
                 return new XRPublishSample(array: axes, buttons: buttons);
-            }, acceptPartialInputs: true, hasExternalInput: move != null || yaw != null);
+            }, acceptPartialInputs: true, hasExternalInput: !controllerMode && gamepad != null);
         }
 
         private static XRPublishRoute HandJoints(XRPublishSource source, string topic, bool left, DdsQosPreset qos)
@@ -343,7 +347,7 @@ namespace UTXR.Publishing
                     foreach (var binding in Inputs[i].Action.bindings) paths.Add(binding.effectivePath);
                     descriptions[i] = $"{Inputs[i].Action.name} ({Inputs[i].Kind}): {string.Join(", ", paths)}";
                 }
-                if (_hasExternalInput) descriptions[Inputs.Length] = "UI drag sticks";
+                if (_hasExternalInput) descriptions[Inputs.Length] = "Hand gamepad";
                 return XRPublishRoute.Create<XRInputActionDataSource.Capture>(source, _channel, string.Join("; ", descriptions), capture =>
                 {
                     bool hasInput = false;

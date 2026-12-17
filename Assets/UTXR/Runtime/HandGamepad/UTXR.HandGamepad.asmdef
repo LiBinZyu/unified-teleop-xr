@@ -1,0 +1,7 @@
+{
+    "name": "UTXR.HandGamepad",
+    "references": [
+        "UTXR.XRIExamples",
+        "Unity.XR.Interaction.Toolkit"
+    ]
+}

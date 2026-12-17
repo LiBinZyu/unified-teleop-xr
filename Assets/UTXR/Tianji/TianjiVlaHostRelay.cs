@@ -14,7 +14,7 @@ namespace UTXR.Tianji
     [DisallowMultipleComponent]
     public sealed class TianjiVlaHostRelay : MonoBehaviour
     {
-        [SerializeField] private string hostUrl;
+        private const string HostUrl = "http://6.6.7.100:8000";
 
         private static readonly Pose RobotBaseInXrOrigin = Pose.identity;
         private static readonly Pose LeftToolInController = Pose.identity;
@@ -36,6 +36,24 @@ namespace UTXR.Tianji
         private class ActionReply
         {
             public bool success;
+            public bool suppressed;
+            public string error;
+            public string reason;
+        }
+
+        [Serializable]
+        private class BackendReply
+        {
+            public bool ok;
+            public ActionReply data;
+        }
+
+        [Serializable]
+        private class InterventionStatus
+        {
+            public bool active;
+            public bool transitioning;
+            public bool outcome_unknown;
         }
 
         private sealed class Arm
@@ -70,7 +88,9 @@ namespace UTXR.Tianji
                 if (result == 1 && (flags & PoseTrackingBits) != PoseTrackingBits) PoseStamp = 0;
             }
 
-            public bool HasAction(long joyStamp, long now)
+            public bool HasNewPose => PoseStamp != SentPoseStamp;
+
+            public bool IsEnabled(long joyStamp, long now)
             {
                 if (!Fresh(PoseStamp, now) || !Fresh(joyStamp, now) || !Finite(Grip))
                 {
@@ -78,7 +98,7 @@ namespace UTXR.Tianji
                     return false;
                 }
                 if (Grip <= GripThreshold) _armed = true;
-                return _armed && Grip > GripThreshold && PoseStamp != SentPoseStamp;
+                return _armed && Grip > GripThreshold;
             }
 
             public void Disarm() => _armed = false;
@@ -97,26 +117,23 @@ namespace UTXR.Tianji
         private DdsRawSample _pose, _joy;
         private int _joyReader;
         private long _joyStamp;
-        private Uri _actionUri;
+        private Uri _actionUri, _backendUri;
         private HttpClient _http;
         private Task<string> _request;
         private CancellationTokenSource _requestCancellation;
         private double _retryAt;
         private bool _paused;
+        private bool _sourceSelectionStarted, _sourcesSelected;
+        private int _lastActionSides;
 
         private void OnEnable()
         {
-            if (!Uri.TryCreate(hostUrl, UriKind.Absolute, out var host) ||
-                (host.Scheme != Uri.UriSchemeHttp && host.Scheme != Uri.UriSchemeHttps))
-            {
-                Debug.LogWarning("Set the VLA Host URL.", this);
-                enabled = false;
-                return;
-            }
-
+            var host = new Uri(HostUrl);
             _actionUri = new Uri(host, "/action");
+            _backendUri = new UriBuilder(host.Scheme, host.Host, 8080).Uri;
             _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
             _retryAt = 0;
+            _sourceSelectionStarted = _sourcesSelected = false;
         }
 
         private void LateUpdate()
@@ -135,8 +152,23 @@ namespace UTXR.Tianji
                 {
                     var completed = _request;
                     CancelRequest();
-                    var reply = JsonUtility.FromJson<ActionReply>(completed.GetAwaiter().GetResult());
-                    if (reply?.success != true) throw new InvalidOperationException("VLA Host rejected the EEF action.");
+                    string body = completed.GetAwaiter().GetResult();
+                    if (!_sourcesSelected)
+                    {
+                        _sourcesSelected = true;
+                    }
+                    else
+                    {
+                        var reply = JsonUtility.FromJson<ActionReply>(body);
+                        if (reply?.success != true)
+                            throw new InvalidOperationException(reply?.error ?? "VLA Host rejected the EEF action.");
+                        if (reply.suppressed)
+                        {
+                            _left.Disarm();
+                            _right.Disarm();
+                            Debug.LogWarning($"VLA Host suppressed the EEF action: {reply.reason}", this);
+                        }
+                    }
                 }
                 if (_joyReader == 0)
                 {
@@ -161,17 +193,31 @@ namespace UTXR.Tianji
                 }
 
                 long now = DdsConfig.GetCurrentTimestampNs();
-                bool left = _left.HasAction(_joyStamp, now);
-                bool right = _right.HasAction(_joyStamp, now);
+                bool left = _left.IsEnabled(_joyStamp, now);
+                bool right = _right.IsEnabled(_joyStamp, now);
                 if (_request != null || (!left && !right)) return;
 
-                var json = new StringBuilder("{\"control_mode\":\"eef\",\"action_mode\":\"absolute\"");
-                int headerLength = json.Length;
-                if (left) AppendArm(json, "left", _left, LeftToolInController);
-                if (right) AppendArm(json, "right", _right, RightToolInController);
-                if (json.Length == headerLength) return;
+                if (!_sourcesSelected)
+                {
+                    if (_sourceSelectionStarted) return;
+                    _sourceSelectionStarted = true;
+                    _requestCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    _request = SelectEefSources(_http, _actionUri, _backendUri, _requestCancellation.Token);
+                    return;
+                }
+
+                int sides = (left ? 1 : 0) | (right ? 2 : 0);
+                if (sides == _lastActionSides && !(left && _left.HasNewPose) && !(right && _right.HasNewPose)) return;
+
+                // Each action replaces the full pair of EEF targets.
+                var json = new StringBuilder("{\"control_mode\":\"eef\"");
+                int sentSides = 0;
+                if (left && AppendArm(json, "left", _left, LeftToolInController)) sentSides |= 1;
+                if (right && AppendArm(json, "right", _right, RightToolInController)) sentSides |= 2;
+                if (sentSides == 0) return;
                 _requestCancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
-                _request = PostAction(_http, _actionUri, json.Append('}').ToString(), _requestCancellation.Token);
+                _request = PostJson(_http, _actionUri, json.Append('}').ToString(), _requestCancellation.Token);
+                _lastActionSides = sentSides;
             }
             catch (Exception error)
             {
@@ -182,14 +228,14 @@ namespace UTXR.Tianji
             }
         }
 
-        private static void AppendArm(StringBuilder json, string side, Arm arm, Pose tool)
+        private static bool AppendArm(StringBuilder json, string side, Arm arm, Pose tool)
         {
             var inverseBase = Quaternion.Inverse(RobotBaseInXrOrigin.rotation);
             var controllerRotation = arm.Rotation.normalized;
             var eefInXr = arm.Position + controllerRotation * tool.position;
             var position = inverseBase * (eefInXr - RobotBaseInXrOrigin.position);
             var orientation = (inverseBase * controllerRotation * tool.rotation).normalized;
-            if (!Finite(position) || !Finite(Quaternion.Dot(orientation, orientation))) return;
+            if (!Finite(position) || !Finite(Quaternion.Dot(orientation, orientation))) return false;
             UnityRosCoordinates.UnityToRos(position, orientation, out double x, out double y, out double z,
                 out double qx, out double qy, out double qz, out double qw);
             json.AppendFormat(CultureInfo.InvariantCulture,
@@ -197,9 +243,31 @@ namespace UTXR.Tianji
             if (Finite(arm.Trigger))
                 json.AppendFormat(CultureInfo.InvariantCulture, ",\"gripper_{0}\":{1:R}", side, Mathf.Clamp01(arm.Trigger));
             arm.SentPoseStamp = arm.PoseStamp;
+            return true;
         }
 
-        private static async Task<string> PostAction(HttpClient http, Uri url, string json, CancellationToken token)
+        private static async Task<string> SelectEefSources(HttpClient http, Uri host, Uri backend, CancellationToken token)
+        {
+            using var response = await http.GetAsync(new Uri(host, "/intervention/status"), token);
+            response.EnsureSuccessStatusCode();
+            var status = JsonUtility.FromJson<InterventionStatus>(await response.Content.ReadAsStringAsync());
+            if (status == null || status.active || status.transitioning || status.outcome_unknown)
+                throw new InvalidOperationException("VLA Host intervention status does not allow switching sources.");
+
+            await SelectSource(http, backend, "set_ik_input", "{\"input\":2}", token);
+            await SelectSource(http, backend, "set_input", "{\"input\":1}", token);
+            return string.Empty;
+        }
+
+        private static async Task SelectSource(HttpClient http, Uri backend, string endpoint, string json, CancellationToken token)
+        {
+            string body = await PostJson(http, new Uri(backend, $"/api/v1/control/{endpoint}"), json, token);
+            var reply = JsonUtility.FromJson<BackendReply>(body);
+            if (reply?.ok != true || reply.data?.success != true)
+                throw new InvalidOperationException($"{endpoint}: {reply?.data?.error ?? "Backend rejected the input selection."}");
+        }
+
+        private static async Task<string> PostJson(HttpClient http, Uri url, string json, CancellationToken token)
         {
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
             using var response = await http.PostAsync(url, content, token).ConfigureAwait(false);
@@ -242,6 +310,7 @@ namespace UTXR.Tianji
             CddsNative.cdds_destroy_entity(_joyReader);
             _joyReader = 0;
             _joyStamp = 0;
+            _lastActionSides = 0;
             _joy?.Dispose();
             _pose?.Dispose();
             _joy = _pose = null;

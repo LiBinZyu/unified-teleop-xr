@@ -21,16 +21,17 @@ DEVICE_TAGS = {
     "left/controller_pose": "Left controller",
     "right/controller_pose": "Right controller",
 }
-# Wire order matches the 26 joint records. Each metacarpal attaches to the wrist.
+# OpenXR wire order. Each metacarpal attaches to the wrist.
+HAND_WRIST = 1
 HAND_PARENTS = (
-    None, None,           # Wrist and palm
-    0, 2, 3, 4,          # Thumb
-    0, 6, 7, 8, 9,       # Index
-    0, 11, 12, 13, 14,   # Middle
-    0, 16, 17, 18, 19,   # Ring
-    0, 21, 22, 23, 24,   # Little
+    None, None,                  # Palm and wrist
+    HAND_WRIST, 2, 3, 4,        # Thumb
+    HAND_WRIST, 6, 7, 8, 9,     # Index
+    HAND_WRIST, 11, 12, 13, 14, # Middle
+    HAND_WRIST, 16, 17, 18, 19, # Ring
+    HAND_WRIST, 21, 22, 23, 24, # Little
 )
-HAND_DIAMETERS = (0.028, 0.0, 0.017, 0.015, 0.012, 0.010,
+HAND_DIAMETERS = (0.0, 0.028, 0.017, 0.015, 0.012, 0.010,
                   0.016, 0.015, 0.012, 0.010, 0.008,
                   0.017, 0.016, 0.013, 0.011, 0.009,
                   0.016, 0.015, 0.012, 0.010, 0.008,
@@ -151,10 +152,10 @@ def tracked_entity(name, values, timestamp):
         if not poses:
             return SceneEntity(**common), None
         tint = color(LEFT if name.startswith("left/") else RIGHT)
-        wrist, palm, *fingers = poses
-        joints, bones = skeleton((wrist, None, *fingers), HAND_PARENTS, HAND_DIAMETERS, tint)
+        palm, wrist, *fingers = poses
+        joints, bones = skeleton((None, wrist, *fingers), HAND_PARENTS, HAND_DIAMETERS, tint)
         arrows = [pose_arrow(pose_message(palm), tint, 0.028)] if palm is not None else []
-        label_anchor = next((pose for pose in poses if pose is not None), None)
+        label_anchor = wrist or next((pose for pose in poses if pose is not None), None)
         texts = [device_tag(name, label_anchor, tint)] if label_anchor is not None else []
         return SceneEntity(**common, spheres=joints, cylinders=bones, arrows=arrows, texts=texts), wrist
     elif name == "body/poses":
@@ -210,7 +211,7 @@ class TrackingPreview:
             entity, sample = tracked_entity(name, values, timestamp)
             entities.append(entity)
             if sample is not None:
-                suffix = "/joint_0" if name.endswith("hand_joints") else ""
+                suffix = f"/joint_{HAND_WRIST}" if name.endswith("hand_joints") else ""
                 transforms.append(frame_transform(timestamp, XR_ORIGIN, f"utxr/{name}{suffix}", sample))
         self.frames.log(FrameTransforms(transforms=transforms))
         self.scene.log(SceneUpdate(entities=entities))

@@ -276,6 +276,21 @@ namespace UTXR.BodyTracking
                 _hasCalibration = true;
                 onCalibrationSucceeded?.Invoke();
                 Debug.Log("[EffortlessIK] Auto-Proportion Calibration Complete!");
+
+                yield return new WaitForEndOfFrame();
+                if (IsTrackingDataValid && ik.solver.leftArm.target != null && ik.solver.rightArm.target != null)
+                {
+                    var bones = ik.references;
+                    float leftLength = Vector3.Distance(bones.leftUpperArm.position, bones.leftForearm.position)
+                        + Vector3.Distance(bones.leftForearm.position, bones.leftHand.position);
+                    float rightLength = Vector3.Distance(bones.rightUpperArm.position, bones.rightForearm.position)
+                        + Vector3.Distance(bones.rightForearm.position, bones.rightHand.position);
+                    float leftReach = Vector3.Distance(bones.leftUpperArm.position, ik.solver.leftArm.target.position);
+                    float rightReach = Vector3.Distance(bones.rightUpperArm.position, ik.solver.rightArm.target.position);
+                    UTXR.Core.Logger.LogApp($"[EffortlessIK Arm Calibration] Solved reach (m) | " +
+                        $"left boneLength={leftLength:F4}, shoulderToTarget={leftReach:F4} | " +
+                        $"right boneLength={rightLength:F4}, shoulderToTarget={rightReach:F4}");
+                }
             }
             else
             {
@@ -313,8 +328,8 @@ namespace UTXR.BodyTracking
             
             // Left Arm
             float leftShoulderDist = Vector3.Distance(ik.references.head.position, ik.references.leftUpperArm.position);
-            float realLeftArmLength = maxReach - leftShoulderDist - handOffsetWorld;
-            realLeftArmLength = Mathf.Clamp(realLeftArmLength, 0.4f * scale, 1.0f * scale); 
+            float rawLeftArmLength = maxReach - leftShoulderDist - handOffsetWorld;
+            float realLeftArmLength = Mathf.Clamp(rawLeftArmLength, 0.4f * scale, 1.0f * scale);
             
             float localLeftArmLength = realLeftArmLength / scale;
             Vector3 leftArmDir = new Vector3(-1f, -1f, 0f).normalized; 
@@ -324,14 +339,18 @@ namespace UTXR.BodyTracking
             
             // Right Arm
             float rightShoulderDist = Vector3.Distance(ik.references.head.position, ik.references.rightUpperArm.position);
-            float realRightArmLength = maxReach - rightShoulderDist - handOffsetWorld;
-            realRightArmLength = Mathf.Clamp(realRightArmLength, 0.4f * scale, 1.0f * scale);
+            float rawRightArmLength = maxReach - rightShoulderDist - handOffsetWorld;
+            float realRightArmLength = Mathf.Clamp(rawRightArmLength, 0.4f * scale, 1.0f * scale);
             
             float localRightArmLength = realRightArmLength / scale;
             Vector3 rightArmDir = new Vector3(1f, -1f, 0f).normalized;
             
             ik.references.rightForearm.localPosition = rightArmDir * (localRightArmLength / 2f);
             ik.references.rightHand.localPosition = rightArmDir * (localRightArmLength / 2f);
+
+            UTXR.Core.Logger.LogApp($"[EffortlessIK Arm Calibration] Estimated arm length (m) | min={0.4f * scale:F4}, max={1.0f * scale:F4} | " +
+                $"left raw={rawLeftArmLength:F4}, clamped={realLeftArmLength:F4} | " +
+                $"right raw={rawRightArmLength:F4}, clamped={realRightArmLength:F4}");
         }
 
         private Transform GetActiveHeadTracker()
