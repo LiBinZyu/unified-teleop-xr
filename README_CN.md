@@ -252,14 +252,78 @@ QoS：位姿、速度和关节数组为 BestEffort / Volatile / KeepLast(1)；�
 
 ### 场景 API
 
-开启 **数据发布（Data Publish）** 后，UTXR 通过 CycloneDDS 直接订阅后端发布的 ROS 2 兼容消息 `foxglove_msgs`，在头显的 3D 视图和 2D 地图中渲染场景。默认固定坐标系为 `world`。
+开启 **数据发布（Data Publish）** 后，通过 CycloneDDS 接收 Foxglove 场景并显示在头显的 3D 视图和 2D 地图中。
 
-| 默认订阅的 DDS 话题 | ROS 2 话题 | ROS 2 消息类型 | 用途 |
-| --- | --- | --- | --- |
-| `rt/foxglove/scene` | `/foxglove/scene` | `foxglove_msgs/msg/SceneUpdate` | 按 ID 添加、替换或删除场景实体 |
-| `rt/foxglove/frame_transforms` | `/foxglove/frame_transforms` | `foxglove_msgs/msg/FrameTransforms` | 将实体坐标系转换到 `world` |
+<details>
+<summary><b>场景更新（Scene Update）</b></summary>
 
-Foxglove 官方文档 · [SceneUpdate](https://docs.foxglove.dev/docs/sdk/schemas/scene-update) · [FrameTransforms](https://docs.foxglove.dev/docs/sdk/schemas/frame-transforms)
+<pre>
+/foxglove/scene                               foxglove_msgs/msg/SceneUpdate
+</pre>
+
+[SceneUpdate](https://docs.foxglove.dev/docs/sdk/schemas/scene-update)
+
+</details>
+
+<details>
+<summary><b>场景实体（Scene Entity）</b></summary>
+
+[`SceneEntity`](https://docs.foxglove.dev/docs/sdk/schemas/scene-entity) 是 [`SceneUpdate`](https://docs.foxglove.dev/docs/sdk/schemas/scene-update) 消息中的嵌套类型。
+
+</details>
+
+<details>
+<summary><b>场景实体删除（Scene Entity Deletion）</b></summary>
+
+[`SceneEntityDeletion`](https://docs.foxglove.dev/docs/sdk/schemas/scene-entity-deletion) 是 [`SceneUpdate`](https://docs.foxglove.dev/docs/sdk/schemas/scene-update) 消息中的嵌套类型。
+
+</details>
+
+<details>
+<summary><b>场景图元（Scene Primitives）</b></summary>
+
+图元是 [`SceneEntity`](https://docs.foxglove.dev/docs/sdk/schemas/scene-entity) 消息中的嵌套类型。
+
+UTXR 支持以下图元。
+
+[CubePrimitive](https://docs.foxglove.dev/docs/sdk/schemas/cube-primitive) · [SpherePrimitive](https://docs.foxglove.dev/docs/sdk/schemas/sphere-primitive) · [CylinderPrimitive](https://docs.foxglove.dev/docs/sdk/schemas/cylinder-primitive) · [ArrowPrimitive](https://docs.foxglove.dev/docs/sdk/schemas/arrow-primitive) · [ModelPrimitive](https://docs.foxglove.dev/docs/sdk/schemas/model-primitive)
+
+模型需使用内嵌的、带顶点法线的静态未压缩 GLB 2.0 网格（`media_type = model/gltf-binary`）。目前不支持仅提供 URL、带纹理或蒙皮的模型。
+
+暂不支持 · [LinePrimitive](https://docs.foxglove.dev/docs/sdk/schemas/line-primitive) · [TriangleListPrimitive](https://docs.foxglove.dev/docs/sdk/schemas/triangle-list-primitive) · [TextPrimitive](https://docs.foxglove.dev/docs/sdk/schemas/text-primitive)
+
+</details>
+
+<details>
+<summary><b>坐标变换数组（Frame Transforms）</b></summary>
+
+<pre>
+/foxglove/frame_transforms                    foxglove_msgs/msg/FrameTransforms
+</pre>
+
+[FrameTransforms](https://docs.foxglove.dev/docs/sdk/schemas/frame-transforms)
+
+默认固定坐标系为 `world`。发布从实体坐标系连接到该坐标系的变换链。
+
+</details>
+
+<details>
+<summary><b>单条坐标变换（Frame Transform）</b></summary>
+
+[`FrameTransform`](https://docs.foxglove.dev/docs/sdk/schemas/frame-transform) 是 [`FrameTransforms`](https://docs.foxglove.dev/docs/sdk/schemas/frame-transforms) 消息中的嵌套类型。
+
+单条变换可作为仅包含一个元素的数组发布到 `/foxglove/frame_transforms`。
+
+</details>
+
+<details>
+<summary>其他细节</summary>
+
+DDS 话题为 `rt/foxglove/scene`、`rt/foxglove/frame_transforms`，QoS 为 Reliable / Volatile / KeepLast(64)。连接成功后发送初始场景，使用 Unix 时间戳。
+
+UTXR 容量限制为 512 个实体，每个实体每种基本形状各 256 个图元，16 个模型和合计 4 MiB 的模型数据。
+
+</details>
 
 ### 安全模式
 

@@ -83,7 +83,7 @@ A robot, ROS 2 node, simulator, or native DDS application on the same network ca
 <a id="data--topics"></a>
 ## Data
 
-### Raw Output
+### Data Publish
 
 <details>
 <summary><b>Head Tracking</b></summary>
@@ -230,7 +230,9 @@ Whole-hand flags are sent separately in `hand_tracking_state/data`. Linear and a
 <details>
 <summary>Other details</summary>
 
-Tracking messages with a header use `frame_id = xr_tracking`. Coordinates are converted to X-forward, Y-left, Z-up; positions are in meters.
+Tracking messages with a header use `frame_id = xr_origin`. Coordinates are converted to X-forward, Y-left, Z-up; positions are in meters, velocity in rad/s.
+
+**Controller pose and Hand pose tracking are mutually exclusive.** Head and eye topics are shared. Changing mode stops publishing; restart manually.
 
 `tracking_state.data` retains Unity's `InputTrackingState` bits: position `1`, rotation `2`, linear velocity `4`, angular velocity `8`, linear acceleration `16`, angular acceleration `32`. Pose requires both position and rotation; velocity requires both linear and angular velocity. Messages with unavailable inputs are skipped.
 
@@ -245,18 +247,78 @@ QoS: poses, velocities and joint arrays use BestEffort / Volatile / KeepLast(1);
 
 The two figures show the [XR Subscriber](./CycloneDDS/subscriber/) interface when receiving dds messages from UTXR. This tool is made to debug and implemented a custom method to subscribe via c-plugin.
 
-**Controller and Hand tracking are mutually exclusive.** Head and eye topics are shared. Changing mode stops publishing; restart manually.
-
 ### Scene API
 
-UTXR then subscribes directly to the backend's ROS 2-compatible `foxglove_msgs` over CycloneDDS and renders the scene in the headset's 3D view and 2D map. The default fixed frame is `world`.
+Enable **Data Publish** to receive Foxglove-standard scenes over CycloneDDS for the 3D view and 2D map as what is shown in this [Mujoco implememtation video](https://youtu.be/_4wzi24Caq0?si=UywEoJtzS-nXOPuz). Data publish and Scene api uses the same target backend IP address for now.
 
-| Default DDS subscription | ROS 2 topic | ROS 2 message type | Purpose |
-| --- | --- | --- | --- |
-| `rt/foxglove/scene` | `/foxglove/scene` | `foxglove_msgs/msg/SceneUpdate` | Add, replace, or delete entities by ID |
-| `rt/foxglove/frame_transforms` | `/foxglove/frame_transforms` | `foxglove_msgs/msg/FrameTransforms` | Resolve entity frames into `world` |
+<details>
+<summary><b>Scene Update</b></summary>
 
-Foxglove docs · [SceneUpdate](https://docs.foxglove.dev/docs/sdk/schemas/scene-update) · [FrameTransforms](https://docs.foxglove.dev/docs/sdk/schemas/frame-transforms)
+<pre>
+/foxglove/scene                               foxglove_msgs/msg/SceneUpdate
+</pre>
+
+[SceneUpdate](https://docs.foxglove.dev/docs/sdk/schemas/scene-update)
+
+</details>
+
+<details>
+<summary><b>Scene Entity</b></summary>
+
+[`SceneEntity`](https://docs.foxglove.dev/docs/sdk/schemas/scene-entity) appears in the [`SceneUpdate`](https://docs.foxglove.dev/docs/sdk/schemas/scene-update) message schema.
+
+</details>
+
+<details>
+<summary><b>Scene Entity Deletion</b></summary>
+
+[`SceneEntityDeletion`](https://docs.foxglove.dev/docs/sdk/schemas/scene-entity-deletion) appears in the [`SceneUpdate`](https://docs.foxglove.dev/docs/sdk/schemas/scene-update) message schema.
+
+</details>
+
+<details>
+<summary><b>Scene Primitives</b></summary>
+
+Primitives appear in the [`SceneEntity`](https://docs.foxglove.dev/docs/sdk/schemas/scene-entity) message schema.
+
+Supported in UTXR:
+[CubePrimitive](https://docs.foxglove.dev/docs/sdk/schemas/cube-primitive) · [SpherePrimitive](https://docs.foxglove.dev/docs/sdk/schemas/sphere-primitive) · [CylinderPrimitive](https://docs.foxglove.dev/docs/sdk/schemas/cylinder-primitive) · [ArrowPrimitive](https://docs.foxglove.dev/docs/sdk/schemas/arrow-primitive) · [ModelPrimitive](https://docs.foxglove.dev/docs/sdk/schemas/model-primitive)
+
+Will support later
+[LinePrimitive](https://docs.foxglove.dev/docs/sdk/schemas/line-primitive) · [TriangleListPrimitive](https://docs.foxglove.dev/docs/sdk/schemas/triangle-list-primitive) · [TextPrimitive](https://docs.foxglove.dev/docs/sdk/schemas/text-primitive)
+
+</details>
+
+<details>
+<summary><b>Frame Transforms</b></summary>
+
+<pre>
+/foxglove/frame_transforms                    foxglove_msgs/msg/FrameTransforms
+</pre>
+
+[FrameTransforms](https://docs.foxglove.dev/docs/sdk/schemas/frame-transforms)
+
+Default fixed frame: `world`. Publish transform chains connecting entity frames to it.
+
+</details>
+
+<details>
+<summary><b>Frame Transform</b></summary>
+
+[`FrameTransform`](https://docs.foxglove.dev/docs/sdk/schemas/frame-transform) appears in the [`FrameTransforms`](https://docs.foxglove.dev/docs/sdk/schemas/frame-transforms) message schema.
+
+For a single transform, publish a one-element array on `/foxglove/frame_transforms`.
+
+</details>
+
+<details>
+<summary>Other details</summary>
+
+DDS topics: `rt/foxglove/scene`, `rt/foxglove/frame_transforms`. QoS: Reliable / Volatile / KeepLast(64). Send the initial scene after connection and use Unix timestamps.
+
+UTXR limits: 512 entities, 256 primitives per basic shape per entity, 16 models and 4 MiB of model data per entity.
+
+</details>
 
 ### Safeguard Mode
 
